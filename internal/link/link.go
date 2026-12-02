@@ -58,9 +58,18 @@ func IDs() []string {
 
 // Find examines complete URLs first, then video identifiers in the remaining text.
 func Find(text string) (Link, bool) {
+	return find(text, func(Link) bool { return true })
+}
+
+// FindResolvable skips recognized platforms that only have a placeholder.
+func FindResolvable(text string) (Link, bool) {
+	return find(text, Link.CanResolve)
+}
+
+func find(text string, accept func(Link) bool) (Link, bool) {
 	for _, raw := range urlPattern.FindAllString(text, 32) {
 		raw = strings.TrimRight(raw, ").,;!?]}")
-		if l, ok := Parse(raw); ok {
+		if l, ok := Parse(raw); ok && accept(l) {
 			return l, true
 		}
 	}
@@ -73,7 +82,7 @@ func Find(text string) (Link, bool) {
 		if strings.HasPrefix(id, "AC") || strings.HasPrefix(id, "AV") {
 			id = strings.ToLower(id[:2]) + id[2:]
 		}
-		if l, ok := Parse(prefix + id); ok {
+		if l, ok := Parse(prefix + id); ok && accept(l) {
 			return l, true
 		}
 	}
@@ -124,6 +133,11 @@ func validPath(id, host string, u *url.URL) bool {
 		return biliVideo.MatchString(u.Path)
 	case "douyin":
 		return (host == "v.douyin.com" && shortCode.MatchString(u.Path)) || douyinVideo.MatchString(u.Path) || (u.Path == "/" && u.Query().Get("modal_id") != "")
+	case "kuaishou":
+		if strings.Count(strings.Trim(u.Path, "/"), "/") == 0 {
+			return (host == "v.kuaishou.com" || host == "v.m.chenzhongtech.com" || host == "v.gifshow.com") && shortCode.MatchString(u.Path)
+		}
+		return true
 	case "youtube":
 		if host == "youtu.be" {
 			return youtubeID.MatchString(strings.Trim(u.Path, "/"))

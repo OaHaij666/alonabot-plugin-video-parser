@@ -21,7 +21,7 @@ import time
 from collections import Counter
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 from uuid import uuid4
 
@@ -37,6 +37,7 @@ ORIGIN = f"http://{FIXTURE_IP}"
 VIDEOS = {f"av{index}": f"https://www.bilibili.com/video/av{index}" for index in range(1, 5)}
 FIXTURE_TITLE = "Synthetic Test Video"
 FIXTURE_AUTHOR = "Integration Fixture"
+PHOTO_POST = "https://www.xiaohongshu.com/explore/photo123"
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -63,7 +64,7 @@ def generate_extractor(directory, size):
     helper_dir.mkdir()
     program = helper_dir / "yt-dlp"
     program.write_text("#!/usr/bin/env python3\n" + f"""import json, sys
-items = {dict((url + '?p=1', key) for key, url in VIDEOS.items())!r}
+items = {dict([(url + '?p=1', key) for key, url in VIDEOS.items()] + [(PHOTO_POST, 'photo')])!r}
 assert "--simulate" in sys.argv
 assert "--ignore-config" in sys.argv
 assert "--no-plugin-dirs" in sys.argv
@@ -75,7 +76,7 @@ with open({str(directory / 'extracted.txt')!r}, 'a') as log:
 print(json.dumps({{
     'title': {FIXTURE_TITLE!r}, 'uploader': {FIXTURE_AUTHOR!r},
     'duration': 601 if item == 'av4' else 1,
-    'formats': [{{'url': {f'{ORIGIN}/fixture.mp4'!r}, 'protocol': 'http',
+    'formats': [] if item == 'photo' else [{{'url': {f'{ORIGIN}/fixture.mp4'!r}, 'protocol': 'http',
                   'ext': 'mp4', 'vcodec': 'h264', 'acodec': 'aac', 'height': 48,
                   'filesize': {size}}}],
 }}))
@@ -165,7 +166,7 @@ class TestCore:
         with http.open(request, timeout=20) as response:
             return json.load(response)
 
-    def configure(self, proxy):
+    def configure(self, proxy, **options):
         route = f"/api/v1/plugins/{PLUGIN}/config"
         before = self.api(route)
         base = {
@@ -174,7 +175,7 @@ class TestCore:
         }
         self.api(route + "/pending", "PATCH", {
             **base,
-            "patch": {"proxy": proxy},
+            "patch": {"proxy": proxy, **options},
         })
         result = self.api(route + "/apply", "POST", {**base, "operation_id": str(uuid4())})
         assert result["state"] == "applied", result
@@ -228,6 +229,8 @@ async def exercise(core, proxy, fixture, counts):
     outbound = asyncio.Queue()
     connected = asyncio.get_running_loop().create_future()
     reject_video = False
+    file_delivery = core.args.file_delivery
+    staged_files = []
 
     async def backend(ws):
         req_id = 0
@@ -242,6 +245,19 @@ async def exercise(core, proxy, fixture, counts):
                 value = {"group_id": GROUP, "group_name": "Fixture group"}
             elif name == "get_group_member_info":
                 value = {"user_id": params["user_id"], "nickname": "Fixture User", "role": "member"}
+            elif name == "upload_group_file":
+                assert file_delivery and int(params["group_id"]) == GROUP
+                assert params["name"] == "video.mp4"
+                uri = urlsplit(params["file"])
+                path = Path(unquote(uri.path))
+                assert uri.scheme == "file" and not uri.netloc and path.parent == core.directory / "onebot-media"
+                assert path.stat().st_mode & 0o777 == 0o600
+                assert path.read_bytes() == fixture
+                staged_files.append(path)
+                if reject_video:
+                    status, retcode = "failed", 1200
+                await outbound.put(("video", status))
+                value = {} if status == "ok" else None
             elif name in ("send_group_msg", "send_msg"):
                 assert int(params["group_id"]) == GROUP, params
                 parts = params["message"]
@@ -272,21 +288,27 @@ async def exercise(core, proxy, fixture, counts):
             components = {component["ID"]: component for component in installed}
             assert components[ADAPTER]["Version"] == "0.4.0", components[ADAPTER]
             assert components[PLUGIN]["State"] == "Activated", components[PLUGIN]
-            await asyncio.to_thread(core.configure, proxy)
+            await asyncio.to_thread(core.configure, proxy, delivery="file" if file_delivery else "video", auto_group=True)
             ws_port = server.sockets[0].getsockname()[1]
             config = core.directory / "instance.json"
-            config.write_text(json.dumps({"ws_url": f"ws://127.0.0.1:{ws_port}"}))
+            settings = {"ws_url": f"ws://127.0.0.1:{ws_port}"}
+            if file_delivery:
+                shared = core.directory / "onebot-media"
+                shared.mkdir(mode=0o700)
+                settings["media_dir"] = {"local": str(shared)}
+            config.write_text(json.dumps(settings))
             await asyncio.to_thread(core.cli, "adapter", "instance", "create", ADAPTER, INSTANCE, "--config", config)
             ws = await asyncio.wait_for(connected, 8)
 
-            async def incoming(message_id, text, mention=False):
+            async def incoming(message_id, text, mention=None, *, private=False, actor=ACTOR, extra=()):
                 segments = [{"type": "text", "data": {"text": text}}]
                 if mention:
-                    segments.insert(0, {"type": "at", "data": {"qq": str(BOT)}})
+                    segments.insert(0, {"type": "at", "data": {"qq": str(mention)}})
                 await ws.send(json.dumps({
-                    "time": int(time.time()), "self_id": BOT, "post_type": "message", "message_type": "group",
-                    "sub_type": "normal", "message_id": message_id, "user_id": ACTOR, "group_id": GROUP,
-                    "message": segments, "raw_message": text, "sender": {"role": "member", "nickname": "Fixture User"},
+                    "time": int(time.time()), "self_id": BOT, "post_type": "message",
+                    "message_type": "private" if private else "group", "sub_type": "friend" if private else "normal",
+                    "message_id": message_id, "user_id": actor, **({} if private else {"group_id": GROUP}),
+                    "message": [*segments, *extra], "raw_message": text, "sender": {"role": "member", "nickname": "Fixture User"},
                 }))
 
             async def video(status):
@@ -297,30 +319,58 @@ async def exercise(core, proxy, fixture, counts):
                 kind, value = await asyncio.wait_for(outbound.get(), 20)
                 assert kind == "text" and all(fragment in value for fragment in parts), (kind, value)
 
+            async def quiet(seconds=0.6):
+                try:
+                    unexpected = await asyncio.wait_for(outbound.get(), seconds)
+                except asyncio.TimeoutError:
+                    return
+                raise AssertionError(f"Unexpected automated output: {unexpected}")
+
+            async def extracted_at_least(count):
+                path = core.directory / "extracted.txt"
+                for _ in range(160):
+                    if path.exists() and len(path.read_text().splitlines()) >= count:
+                        return
+                    await asyncio.sleep(0.05)
+                raise AssertionError(f"Expected at least {count} extractions")
+
             await incoming(1, "/解析 " + VIDEOS["av1"])
             await video("ok")
-            await text(FIXTURE_TITLE, FIXTURE_AUTHOR, VIDEOS["av1"])
+            await text(FIXTURE_TITLE, FIXTURE_AUTHOR)
             print("PASS command /解析, managed MP4 bytes, and caption", flush=True)
 
-            await incoming(2, " " + VIDEOS["av2"], mention=True)
+            await incoming(2, "https://weixin.qq.com/sph/Example123 " + VIDEOS["av2"], mention=BOT)
             await video("ok")
-            await text(FIXTURE_TITLE, VIDEOS["av2"])
-            print("PASS automatic mention trigger and managed MP4 bytes", flush=True)
+            await quiet()
+            await incoming(12, VIDEOS["av2"])
+            await quiet()
+            print("PASS mention sends media only, skips placeholder, and suppresses repeat", flush=True)
 
             reject_video = True
-            await incoming(3, "/parsevideo " + VIDEOS["av3"])
+            await incoming(3, VIDEOS["av3"])
             await video("failed")
-            await text("did not accept the video", FIXTURE_TITLE, VIDEOS["av3"])
-            print("PASS explicit adapter rejection falls back to title and link", flush=True)
+            await quiet()
+            await incoming(13, "/parsevideo " + VIDEOS["av3"])
+            await video("failed")
+            await text("did not accept the video")
             reject_video = False
+            print("PASS rejected passive send is quiet and command can retry immediately", flush=True)
 
-            await incoming(4, "/parsevideo " + VIDEOS["av4"])
-            await text("configured duration limit", FIXTURE_TITLE, VIDEOS["av4"])
-            assert counts["downloads"] == 3, counts
-            extracted = (core.directory / "extracted.txt").read_text().splitlines()
-            assert extracted == list(VIDEOS), extracted
-            assert counts["tunnels"] >= 1
-            print("PASS duration limit returns metadata without downloading video", flush=True)
+            await incoming(4, VIDEOS["av4"])
+            await extracted_at_least(5)
+            await quiet()
+            await incoming(14, "/parsevideo " + VIDEOS["av4"])
+            await text("configured duration limit")
+
+            await incoming(7, PHOTO_POST, private=True)
+            await extracted_at_least(7)
+            await quiet()
+            await incoming(17, PHOTO_POST, mention=BOT)
+            await extracted_at_least(8)
+            await quiet()
+            await incoming(27, "/parsevideo " + PHOTO_POST)
+            await text("No playable video")
+            print("PASS image post is silent in private and mentioned group messages", flush=True)
 
             for message_id, url in enumerate((
                 "https://weixin.qq.com/sph/Example123",
@@ -328,16 +378,19 @@ async def exercise(core, proxy, fixture, counts):
             ), start=5):
                 await incoming(message_id, "/parsevideo " + url)
                 await text("Video parsing is not yet available for this platform.")
-                await incoming(message_id + 10, " " + url, mention=True)
-            try:
-                unexpected = await asyncio.wait_for(outbound.get(), 0.5)
-            except asyncio.TimeoutError:
-                pass
-            else:
-                raise AssertionError(f"Recognition-only link triggered automatic parsing: {unexpected}")
-            assert (core.directory / "extracted.txt").read_text().splitlines() == list(VIDEOS)
-            assert counts["downloads"] == 3, counts
-            print("PASS recognition-only links are skipped unless explicitly requested", flush=True)
+                await incoming(message_id + 10, url, mention=BOT)
+
+            await incoming(18, VIDEOS["av3"], mention=99999)
+            await incoming(19, VIDEOS["av3"], actor=BOT)
+            await incoming(20, VIDEOS["av3"], extra=({"type": "video", "data": {"file": "fixture.mp4"}},))
+            await quiet()
+            extracted = (core.directory / "extracted.txt").read_text().splitlines()
+            assert extracted == ["av1", "av2", "av3", "av3", "av4", "av4", "photo", "photo", "photo"], extracted
+            assert counts["downloads"] == 4 and counts["tunnels"] >= 1, counts
+            print("PASS placeholders, media reposts, self messages and messages mentioning another account are quiet", flush=True)
+            if file_delivery:
+                assert len(staged_files) == 4 and not any(path.exists() for path in staged_files)
+                print("PASS MP4 file delivery, file permissions and cleanup", flush=True)
             await ws.close()
 
 
@@ -347,6 +400,7 @@ def main():
     parser.add_argument("--adapter", type=Path, required=True)
     parser.add_argument("--plugin", type=Path, required=True)
     parser.add_argument("--tools-dir", type=Path, required=True, help="Directory containing ffmpeg and ffprobe")
+    parser.add_argument("--file-delivery", action="store_true", help="Test MP4 file delivery through a private shared directory")
     args = parser.parse_args()
     for name in ("core", "adapter", "plugin", "tools_dir"):
         setattr(args, name, getattr(args, name).resolve(strict=True))

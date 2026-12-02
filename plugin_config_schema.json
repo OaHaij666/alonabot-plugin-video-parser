@@ -6,6 +6,15 @@
     "default": false,
     "profile": true
   },
+  "delivery": {
+    "type": "string",
+    "description": "Video delivery mode",
+    "hint": "Use MP4 files when the chat service cannot play inline video.",
+    "options": ["video", "file"],
+    "labels": ["Inline video", "MP4 file"],
+    "default": "video",
+    "profile": true
+  },
   "max_size_mib": {
     "type": "int",
     "description": "Maximum video size (MiB)",

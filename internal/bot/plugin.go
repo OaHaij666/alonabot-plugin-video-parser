@@ -62,8 +62,14 @@ func (p *parser) detect(c *sdk.EventContext, payload *message.CreatedPayload) er
 	if c.CommandConsumed() || !chatAllowed(e) {
 		return nil
 	}
-	if e.ChatType == message.ChatGroup && !c.Config().Bool("auto_group") && !explicitMention(payload.Chain, e.AccountID) {
+	if e.ChatType == message.ChatGroup && !groupTrigger(payload.Chain, e.AccountID, c.Config().Bool("auto_group")) {
 		return nil
+	}
+	for _, segment := range payload.Chain {
+		switch segment.(type) {
+		case message.VideoSegment, message.FileSegment, message.ForwardSegment:
+			return nil
+		}
 	}
 	item, ok := messageLink(payload.Chain)
 	if !ok {
@@ -78,16 +84,16 @@ func chatAllowed(e *message.Event) bool {
 		(e.ChatType == message.ChatPrivate || e.ChatType == message.ChatGroup)
 }
 
-func explicitMention(chain message.Chain, account string) bool {
-	if account == "" {
-		return false
-	}
+func groupTrigger(chain message.Chain, account string, autoGroup bool) bool {
 	for _, segment := range chain {
-		if m, ok := segment.(message.MentionSegment); ok && m.ExternalUserID == account {
-			return true
+		if mention, ok := segment.(message.MentionSegment); ok {
+			if account != "" && mention.ExternalUserID == account {
+				return true
+			}
+			autoGroup = false
 		}
 	}
-	return false
+	return autoGroup
 }
 
 func (p *parser) schedule(c eventHandler, item link.Link, explicit bool) error {
@@ -109,30 +115,35 @@ func (p *parser) schedule(c eventHandler, item link.Link, explicit bool) error {
 		}
 		return err
 	}
-	c.StopPropagation()
+	if explicit {
+		c.StopPropagation()
+	}
 	return nil
 }
 
 func (p *parser) process(c *sdk.ContinuationContext, item link.Link, explicit bool) error {
+	fail := func(key string) error {
+		if !explicit || c.Err() != nil {
+			return nil
+		}
+		return c.Reply(c.T(key))
+	}
 	cfg := c.Config()
 	key := jobKey{c.Instance(), c.Session(), item.Key()}
 	window := time.Duration(cfg.Int("dedup_seconds")) * time.Second
 	result := p.jobs.start(key, int(cfg.Int("max_concurrent")), time.Now())
 	if result != jobStarted {
-		if !explicit {
-			return nil
-		}
 		if result == jobDuplicate {
-			return c.Reply(c.T("parse.duplicate"))
+			return fail("parse.duplicate")
 		}
-		return c.Reply(c.T("parse.busy"))
+		return fail("parse.busy")
 	}
-	defer p.jobs.finish(key, window)
+	var cooldown time.Duration
+	defer func() { p.jobs.finish(key, cooldown) }()
 
-	info := video.Info{URL: item.SafeURL()}
 	dir, err := os.MkdirTemp("", "alonabot-video-")
 	if err != nil {
-		return fallback(c, info, "parse.storage")
+		return fail("parse.storage")
 	}
 	defer func() {
 		if err := os.RemoveAll(dir); err != nil {
@@ -143,45 +154,58 @@ func (p *parser) process(c *sdk.ContinuationContext, item link.Link, explicit bo
 	ctx, cancel := context.WithTimeout(c.Context(), time.Duration(cfg.Int("timeout_seconds"))*time.Second)
 	defer cancel()
 	file, err := p.fetch(ctx, item, dir, options(cfg, item.Platform))
-	file.Info.URL = info.URL
 	if err != nil {
-		return fallback(c, file.Info, fetchFailure(ctx, err))
+		return fail(fetchFailure(ctx, err))
 	}
 
 	f, err := os.Open(file.Path)
 	if err != nil {
-		return fallback(c, file.Info, "parse.storage")
+		return fail("parse.storage")
 	}
 	defer f.Close()
 	ref, err := media.Upload(ctx, f, "video/mp4")
 	if err != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return fallback(c, file.Info, "parse.timeout")
+			return fail("parse.timeout")
 		}
-		return fallback(c, file.Info, "parse.upload")
+		return fail("parse.upload")
 	}
 
-	segment := message.VideoSegment{
-		Source: ref.Source(), Duration: file.Info.Duration, Caption: description(c, file.Info),
+	deliverFile := cfg.String("delivery") == "file"
+	var detail string
+	if explicit {
+		detail = description(c, file.Info)
+	}
+	var segment message.Segment = message.VideoSegment{
+		Source: ref.Source(), Duration: file.Info.Duration, Caption: detail,
+	}
+	if deliverFile {
+		segment = message.FileSegment{Source: ref.Source(), Filename: "video.mp4", MIME: "video/mp4"}
 	}
 	status, err := c.CheckMessage(c.Session(), segment, sdk.Via(c.Instance()))
 	if err != nil || status == message.SupportUnsupported {
-		return fallback(c, file.Info, "parse.unsupported")
+		return fail("parse.unsupported")
 	}
 	if ctx.Err() != nil {
-		return fallback(c, file.Info, "parse.timeout")
+		return fail("parse.timeout")
 	}
 	receipt, err := c.Send(segment)
 	switch videoStatus(receipt) {
 	case message.PartAccepted:
+		cooldown = window
+		if deliverFile && detail != "" {
+			return c.Reply(detail)
+		}
 		return nil
 	case message.PartUnknown:
-		return fallback(c, file.Info, "parse.unknown")
+		cooldown = window
+		return fail("parse.unknown")
 	}
 	if err == nil && receipt == nil {
-		return fallback(c, file.Info, "parse.unknown")
+		cooldown = window
+		return fail("parse.unknown")
 	}
-	return fallback(c, file.Info, "parse.send")
+	return fail("parse.send")
 }
 
 func options(cfg config.Values, platform string) video.Options {
@@ -249,17 +273,14 @@ type translator interface {
 
 func description(c translator, info video.Info) string {
 	var lines []string
-	if title := compact(info.Title, 160); title != "" {
+	if title := compact(info.Title, 160); title != "" && !hasParseLink(title) {
 		lines = append(lines, title)
 	}
-	if author := compact(info.Author, 80); author != "" {
+	if author := compact(info.Author, 80); author != "" && !hasParseLink(author) {
 		lines = append(lines, c.T("parse.author", "author", author))
 	}
 	if info.Duration > 0 {
 		lines = append(lines, c.T("parse.length", "duration", info.Duration.Round(time.Second)))
-	}
-	if info.URL != "" {
-		lines = append(lines, info.URL)
 	}
 	return strings.Join(lines, "\n")
 }
@@ -278,13 +299,7 @@ func compact(text string, limit int) string {
 	return string(runes)
 }
 
-func fallback(c *sdk.ContinuationContext, info video.Info, key string) error {
-	if c.Err() != nil {
-		return c.Err()
-	}
-	text := c.T(key)
-	if detail := description(c, info); detail != "" {
-		text += "\n" + detail
-	}
-	return c.Reply(text)
+func hasParseLink(text string) bool {
+	_, ok := link.Find(text)
+	return ok
 }

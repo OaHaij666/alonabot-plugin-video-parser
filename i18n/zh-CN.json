@@ -11,6 +11,11 @@
       "description": "群聊自动解析",
       "hint": "关闭时，群聊需要 @机器人或使用解析命令。可以按会话配置文件覆盖此设置。"
     },
+    "delivery": {
+      "description": "视频发送方式",
+      "hint": "如果聊天平台无法播放视频消息，可改为发送 MP4 文件。",
+      "labels": ["视频消息", "MP4 文件"]
+    },
     "max_size_mib": {"description": "视频大小上限（MiB）"},
     "max_duration_seconds": {"description": "视频时长上限（秒）"},
     "timeout_seconds": {"description": "视频下载和上传超时（秒）"},
