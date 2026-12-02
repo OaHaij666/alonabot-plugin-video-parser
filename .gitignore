@@ -1,0 +1,10 @@
+/bin/
+/data/
+/coverage.out
+.env
+.env.*
+__pycache__/
+*.pyc
+*.log
+*.sqlite*
+*.tar.gz

@@ -1,0 +1,78 @@
+{
+  "auto_group": {
+    "type": "bool",
+    "description": "Automatically parse links in group chats",
+    "hint": "If disabled, group links require a mention of the bot or the parse command. This can be overridden per profile.",
+    "default": false,
+    "profile": true
+  },
+  "max_size_mib": {
+    "type": "int",
+    "description": "Maximum video size (MiB)",
+    "default": 40,
+    "slider": {"min": 1, "max": 100, "step": 1}
+  },
+  "max_duration_seconds": {
+    "type": "int",
+    "description": "Maximum video duration (seconds)",
+    "default": 600,
+    "slider": {"min": 1, "max": 3600, "step": 1}
+  },
+  "timeout_seconds": {
+    "type": "int",
+    "description": "Download and upload timeout (seconds)",
+    "default": 45,
+    "slider": {"min": 5, "max": 600, "step": 1}
+  },
+  "dedup_seconds": {
+    "type": "int",
+    "description": "Repeat link cooldown (seconds)",
+    "hint": "Applies within a conversation. Set to 0 to allow repeating finished requests. Active requests are always deduplicated.",
+    "default": 90,
+    "slider": {"min": 0, "max": 600, "step": 1}
+  },
+  "max_concurrent": {
+    "type": "int",
+    "description": "Maximum concurrent video jobs",
+    "default": 2,
+    "slider": {"min": 1, "max": 8, "step": 1}
+  },
+  "proxy": {
+    "type": "string",
+    "description": "Trusted upstream proxy URL",
+    "hint": "Optional. Set a proxy managed by the operator.",
+    "secret": true
+  },
+  "dns_over_https": {
+    "type": "string",
+    "description": "DNS-over-HTTPS JSON endpoint",
+    "hint": "Optional. Use a trusted HTTPS DNS resolver if the system resolver gives unusable addresses.",
+    "default": ""
+  },
+  "platforms": {
+    "type": "list",
+    "description": "Platform credentials and resolvers",
+    "hint": "Optional settings for individual platforms. The first entry for each platform takes precedence.",
+    "default": [],
+    "items": {
+      "platform": {
+        "type": "string",
+        "description": "Platform",
+        "default": "bilibili",
+        "options": ["bilibili", "acfun", "douyin", "kuaishou", "qzone", "weibo", "xhs", "zhihu", "tiktok", "youtube", "instagram", "twitter"],
+        "labels": ["Bilibili", "AcFun", "Douyin", "Kuaishou", "Qzone", "Weibo", "Xiaohongshu", "Zhihu", "TikTok", "YouTube", "Instagram", "X / Twitter"]
+      },
+      "endpoint": {
+        "type": "string",
+        "description": "Authorized HTTPS resolver endpoint",
+        "hint": "Optional public HTTPS endpoint operated or trusted by the administrator.",
+        "default": ""
+      },
+      "token": {
+        "type": "string",
+        "description": "Resolver bearer token",
+        "secret": true
+      }
+    }
+  }
+}

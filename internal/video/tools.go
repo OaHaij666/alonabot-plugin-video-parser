@@ -1,0 +1,199 @@
+package video
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"time"
+
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/safehttp"
+)
+
+// runHelper gives an installed tool a private working directory and no ambient
+// proxy, authentication, plugin, or Python configuration.
+func runHelper(ctx context.Context, dir, name string, output io.Writer, args ...string) error {
+	binary, err := exec.LookPath(name)
+	if err != nil {
+		return ErrHelper
+	}
+	cmd := exec.CommandContext(ctx, binary, args...)
+	cmd.Dir = dir
+	cmd.Env = []string{
+		"PATH=" + os.Getenv("PATH"),
+		"HOME=" + dir,
+		"USERPROFILE=" + dir,
+		"XDG_CONFIG_HOME=" + dir,
+		"XDG_CACHE_HOME=" + dir,
+		"XDG_DATA_HOME=" + dir,
+		"TMPDIR=" + dir,
+		"TEMP=" + dir,
+		"TMP=" + dir,
+		"LANG=C.UTF-8",
+		"PYTHONNOUSERSITE=1",
+		"PYTHONIOENCODING=UTF-8",
+	}
+	if runtime.GOOS == "windows" {
+		cmd.Env = append(cmd.Env, "SystemRoot="+os.Getenv("SystemRoot"))
+	}
+	cmd.Stdout = output
+	cmd.WaitDelay = 2 * time.Second
+	if err := cmd.Run(); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return ErrUnavailable
+	}
+	return nil
+}
+
+func helperJSON(ctx context.Context, dir, name string, limit int, result any, args ...string) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	out := &boundedOutput{max: limit, stop: cancel}
+	if err := runHelper(ctx, dir, name, out, args...); err != nil {
+		if out.tooLarge {
+			return ErrFormat
+		}
+		return err
+	}
+	return json.Unmarshal(out.Bytes(), result)
+}
+
+type boundedOutput struct {
+	bytes.Buffer
+	max      int
+	tooLarge bool
+	stop     context.CancelFunc
+}
+
+func (b *boundedOutput) Write(p []byte) (int, error) {
+	if len(p) > b.max-b.Len() {
+		b.tooLarge = true
+		b.stop()
+		return 0, safehttp.ErrTooLarge
+	}
+	return b.Buffer.Write(p)
+}
+
+// FFmpeg's MOV demuxer can follow external references. Disable those options
+// and allow only the local file protocol for each staged MP4 input.
+func mp4Input() []string {
+	return []string{"-protocol_whitelist", "file", "-f", "mp4", "-enable_drefs", "0", "-use_absolute_path", "0"}
+}
+
+func verify(ctx context.Context, file File, path string, limits Limits) (File, error) {
+	stat, err := os.Lstat(path)
+	if err != nil || !stat.Mode().IsRegular() || stat.Size() <= 0 {
+		return file, ErrFormat
+	}
+	if limits.Bytes <= 0 || stat.Size() > limits.Bytes {
+		return file, safehttp.ErrTooLarge
+	}
+	if !mp4Header(path) {
+		return file, ErrFormat
+	}
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return file, ErrFormat
+	}
+	probeCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	var probe struct {
+		Format struct {
+			Duration string `json:"duration"`
+			Tags     struct {
+				Brand string `json:"major_brand"`
+			} `json:"tags"`
+		} `json:"format"`
+		Streams []struct {
+			Codec       string `json:"codec_name"`
+			Type        string `json:"codec_type"`
+			Width       int    `json:"width"`
+			Height      int    `json:"height"`
+			Duration    string `json:"duration"`
+			Disposition struct {
+				Attached int `json:"attached_pic"`
+			} `json:"disposition"`
+		} `json:"streams"`
+	}
+	args := append([]string{"-v", "error", "-max_alloc", "67108864"}, mp4Input()...)
+	args = append(args, "-show_entries", "format=duration:format_tags=major_brand:stream=codec_name,codec_type,width,height,duration:stream_disposition=attached_pic", "-of", "json", "-i", absolute)
+	if err := helperJSON(probeCtx, filepath.Dir(absolute), "ffprobe", 64<<10, &probe, args...); err != nil {
+		if ctx.Err() != nil {
+			return file, ctx.Err()
+		}
+		if errors.Is(err, ErrHelper) {
+			return file, err
+		}
+		return file, ErrFormat
+	}
+	duration, err := time.ParseDuration(probe.Format.Duration + "s")
+	if err != nil || duration <= 0 || probe.Format.Tags.Brand == "qt  " {
+		return file, ErrFormat
+	}
+	video := 0
+	for _, stream := range probe.Streams {
+		switch stream.Type {
+		case "video":
+			if stream.Disposition.Attached != 0 {
+				continue
+			}
+			if stream.Codec != "h264" || stream.Width <= 0 || stream.Height <= 0 {
+				return file, ErrFormat
+			}
+			video++
+		case "audio":
+			if stream.Codec != "aac" {
+				return file, ErrFormat
+			}
+		}
+		if length, err := time.ParseDuration(stream.Duration + "s"); err == nil && length > duration {
+			duration = length
+		}
+	}
+	if video != 1 {
+		return file, ErrFormat
+	}
+	file.Info.Duration = duration
+	if duration > limits.Duration {
+		return file, ErrDuration
+	}
+	file.Path = path
+	return file, nil
+}
+
+func mergeMP4(ctx context.Context, file File, dir, videoPath, audioPath string, limits Limits) (File, error) {
+	out, err := os.CreateTemp(dir, "merged-*.mp4")
+	if err != nil {
+		return file, err
+	}
+	name := out.Name()
+	defer func() {
+		if file.Path != name {
+			_ = os.Remove(name)
+		}
+	}()
+	if err := out.Close(); err != nil {
+		return file, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	args := []string{"-nostdin", "-v", "error", "-max_alloc", "67108864", "-y"}
+	for _, track := range []string{videoPath, audioPath} {
+		args = append(args, mp4Input()...)
+		args = append(args, "-i", track)
+	}
+	args = append(args, "-map", "0:v:0", "-map", "1:a:0", "-map_metadata", "-1", "-map_chapters", "-1", "-c", "copy", "-movflags", "+faststart", "-fs", strconv.FormatInt(limits.Bytes, 10), "-f", "mp4", name)
+	if err := runHelper(ctx, dir, "ffmpeg", nil, args...); err != nil {
+		return file, err
+	}
+	file, err = verify(ctx, file, name, limits)
+	return file, err
+}

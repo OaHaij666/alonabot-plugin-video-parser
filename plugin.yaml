@@ -1,0 +1,8 @@
+id: alonabot-plugin-video-parser
+name: 视频链接解析
+version: 0.1.3
+icon: assets/icon.webp
+author: OaHaij666
+role: plugin
+source: github.com/OaHaij666/alonabot-plugin-video-parser
+description: Resolve public video links and send playable videos to the conversation.
