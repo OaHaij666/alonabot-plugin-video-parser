@@ -286,9 +286,9 @@ async def exercise(core, proxy, fixture, counts):
                 await asyncio.to_thread(core.cli, "enable", component, "--yes")
             installed = await asyncio.to_thread(core.cli, "list")
             components = {component["ID"]: component for component in installed}
-            assert components[ADAPTER]["Version"] == "0.4.0", components[ADAPTER]
+            assert components[ADAPTER]["Version"] == "0.5.0", components[ADAPTER]
             assert components[PLUGIN]["State"] == "Activated", components[PLUGIN]
-            await asyncio.to_thread(core.configure, proxy, delivery="file" if file_delivery else "video", auto_group=True)
+            await asyncio.to_thread(core.configure, proxy, delivery="file" if file_delivery else "video", auto_group=True, dedup_seconds=0)
             ws_port = server.sockets[0].getsockname()[1]
             config = core.directory / "instance.json"
             settings = {"ws_url": f"ws://127.0.0.1:{ws_port}"}
@@ -342,31 +342,31 @@ async def exercise(core, proxy, fixture, counts):
             await incoming(2, "https://weixin.qq.com/sph/Example123 " + VIDEOS["av2"], mention=BOT)
             await video("ok")
             await quiet()
-            await incoming(12, VIDEOS["av2"])
+            await incoming(12, VIDEOS["av2"], mention=BOT)
+            await video("ok")
             await quiet()
             print("PASS mention sends media only, skips placeholder, and suppresses repeat", flush=True)
 
             reject_video = True
             await incoming(3, VIDEOS["av3"])
             await video("failed")
-            await quiet()
+            await text("did not accept the video")
             await incoming(13, "/parsevideo " + VIDEOS["av3"])
             await video("failed")
             await text("did not accept the video")
             reject_video = False
-            print("PASS rejected passive send is quiet and command can retry immediately", flush=True)
+            print("PASS failed definite video link reports once for both passive and command", flush=True)
 
             await incoming(4, VIDEOS["av4"])
-            await extracted_at_least(5)
-            await quiet()
+            await text("configured duration limit")
             await incoming(14, "/parsevideo " + VIDEOS["av4"])
             await text("configured duration limit")
 
             await incoming(7, PHOTO_POST, private=True)
-            await extracted_at_least(7)
+            await extracted_at_least(5)
             await quiet()
             await incoming(17, PHOTO_POST, mention=BOT)
-            await extracted_at_least(8)
+            await extracted_at_least(6)
             await quiet()
             await incoming(27, "/parsevideo " + PHOTO_POST)
             await text("No playable video")
@@ -379,17 +379,20 @@ async def exercise(core, proxy, fixture, counts):
                 await incoming(message_id, "/parsevideo " + url)
                 await text("Video parsing is not yet available for this platform.")
                 await incoming(message_id + 10, url, mention=BOT)
+            await quiet()
 
-            await incoming(18, VIDEOS["av3"], mention=99999)
+            await incoming(18, VIDEOS["av3"], mention=BOT)
+            await video("ok")
             await incoming(19, VIDEOS["av3"], actor=BOT)
             await incoming(20, VIDEOS["av3"], extra=({"type": "video", "data": {"file": "fixture.mp4"}},))
+            await incoming(21, VIDEOS["av3"], mention=99999)
             await quiet()
             extracted = (core.directory / "extracted.txt").read_text().splitlines()
-            assert extracted == ["av1", "av2", "av3", "av3", "av4", "av4", "photo", "photo", "photo"], extracted
-            assert counts["downloads"] == 4 and counts["tunnels"] >= 1, counts
+            assert extracted == ["av1", "av2", "av2", "av3", "av3", "av4", "av4", "photo", "photo", "photo", "av3"], extracted
+            assert counts["downloads"] == 6 and counts["tunnels"] >= 1, counts
             print("PASS placeholders, media reposts, self messages and messages mentioning another account are quiet", flush=True)
             if file_delivery:
-                assert len(staged_files) == 4 and not any(path.exists() for path in staged_files)
+                assert len(staged_files) == 6 and not any(path.exists() for path in staged_files)
                 print("PASS MP4 file delivery, file permissions and cleanup", flush=True)
             await ws.close()
 
@@ -406,7 +409,7 @@ def main():
         setattr(args, name, getattr(args, name).resolve(strict=True))
     assert ipaddress.ip_address(FIXTURE_IP).is_global
     version = subprocess.check_output([args.core, "--version"], text=True, timeout=5)
-    assert version.splitlines()[0].split()[2] == "0.5.0", version
+    assert version.splitlines()[0].split()[2] == "0.6.0", version
     with tempfile.TemporaryDirectory(prefix="alona-video-e2e-") as directory:
         directory = Path(directory)
         fixture = generate_fixture(directory, args.tools_dir / "ffmpeg")

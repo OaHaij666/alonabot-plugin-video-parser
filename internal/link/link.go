@@ -18,6 +18,41 @@ func (l Link) CanResolve() bool {
 	return l.Platform != "channels" && l.Platform != "heybox"
 }
 
+// DefiniteVideo reports whether the URL points at a known video page, as
+// opposed to a mixed-media post that may legitimately contain only images.
+// Only definite video links justify a failure notice on automatic parse.
+func (l Link) DefiniteVideo() bool {
+	if l.URL == nil {
+		return false
+	}
+	host, path := l.URL.Hostname(), l.URL.Path
+	switch l.Platform {
+	case "bilibili":
+		return host != "b23.tv"
+	case "acfun":
+		return true
+	case "douyin":
+		return douyinVideo.MatchString(path)
+	case "kuaishou":
+		return strings.Contains(path, "/short-video/") || strings.Contains(path, "/fw/") ||
+			strings.Contains(path, "/photo/")
+	case "qzone":
+		return true
+	case "weibo":
+		return strings.Contains(path, "/tv/") || strings.Contains(path, "/show") || host == "t.cn"
+	case "zhihu":
+		return strings.Contains(path, "/zvideo/") || strings.HasPrefix(path, "/video/")
+	case "tiktok":
+		return strings.Contains(path, "/video/")
+	case "youtube":
+		return true
+	case "instagram":
+		return strings.Contains(path, "/reel") || strings.Contains(path, "/tv/")
+	default:
+		return false
+	}
+}
+
 type platform struct {
 	id    string
 	hosts []string

@@ -14,6 +14,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
 	"github.com/AlonaBot/AlonaBot/sdk/media"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
+	"github.com/AlonaBot/AlonaBot/sdk/rule"
 
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/link"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/safehttp"
@@ -25,7 +26,7 @@ func Register(plugin *sdk.Plugin) {
 	p := &parser{fetch: video.New().Fetch}
 	plugin.Command("解析").Alias("parsevideo").Args("link").Optional("link").RawTail().
 		Description("Download and send a supported public video").UsageKey("parse.usage").Handle(p.command)
-	plugin.On(sdk.MessageCreated).ID("parse.detect").Priority(-5).Handle(p.detect)
+	plugin.OnMessage().ID("parse.detect").Priority(-5).Rule(rule.NotCommand()).Handle(p.detect)
 }
 
 type parser struct {
@@ -57,9 +58,9 @@ func (p *parser) command(c *sdk.CommandContext, text string) error {
 	return p.schedule(c, item, true)
 }
 
-func (p *parser) detect(c *sdk.EventContext, payload *message.CreatedPayload) error {
+func (p *parser) detect(c *sdk.MessageContext, payload *message.CreatedPayload) error {
 	e := c.Event()
-	if c.CommandConsumed() || !chatAllowed(e) {
+	if !chatAllowed(e) {
 		return nil
 	}
 	if e.ChatType == message.ChatGroup && !groupTrigger(payload.Chain, e.AccountID, c.Config().Bool("auto_group")) {
@@ -122,8 +123,11 @@ func (p *parser) schedule(c eventHandler, item link.Link, explicit bool) error {
 }
 
 func (p *parser) process(c *sdk.ContinuationContext, item link.Link, explicit bool) error {
+	// Mixed-media posts (image articles, photo notes) stay silent when they
+	// turn out to have no playable video; a URL that is certainly a video
+	// always reports the failure so the sender knows the request was seen.
 	fail := func(key string) error {
-		if !explicit || c.Err() != nil {
+		if c.Err() != nil || (!explicit && !item.DefiniteVideo()) {
 			return nil
 		}
 		return c.Reply(c.T(key))
@@ -182,7 +186,7 @@ func (p *parser) process(c *sdk.ContinuationContext, item link.Link, explicit bo
 	if deliverFile {
 		segment = message.FileSegment{Source: ref.Source(), Filename: "video.mp4", MIME: "video/mp4"}
 	}
-	status, err := c.CheckMessage(c.Session(), segment, sdk.Via(c.Instance()))
+	status, err := segmentSupported(c, segment)
 	if err != nil || status == message.SupportUnsupported {
 		return fail("parse.unsupported")
 	}
@@ -208,8 +212,36 @@ func (p *parser) process(c *sdk.ContinuationContext, item link.Link, explicit bo
 	return fail("parse.send")
 }
 
-func options(cfg config.Values, platform string) video.Options {
-	opts := video.Options{
+// segmentSupported reports whether the target chat accepts the segment's
+// standard format, replacing the removed CheckMessage preflight.
+func segmentSupported(c conversationChecker, segment message.Segment) (message.SupportStatus, error) {
+	desc, err := c.GetMessageFormats(c.Session())
+	if err != nil {
+		return message.SupportUnknown, err
+	}
+	var name string
+	switch segment.(type) {
+	case message.VideoSegment:
+		name = message.StandardVideo.Key().Name
+	case message.FileSegment:
+		name = message.StandardFile.Key().Name
+	default:
+		return message.SupportSupported, nil
+	}
+	for _, format := range desc.Formats {
+		if format.Name == name && format.Version == 1 {
+			return format.Status, nil
+		}
+	}
+	return message.SupportUnknown, nil
+}
+
+type conversationChecker interface {
+	GetMessageFormats(sid string) (*message.OutboundDescription, error)
+	Session() string
+}
+
+func options(cfg config.Values, platform string) video.Options {	opts := video.Options{
 		Limits: video.Limits{
 			Bytes:    cfg.Int("max_size_mib") << 20,
 			Duration: time.Duration(cfg.Int("max_duration_seconds")) * time.Second,
