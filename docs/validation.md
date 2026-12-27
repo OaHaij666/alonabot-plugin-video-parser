@@ -35,19 +35,17 @@ alonabot check .
 
 使用合成 MP4 回归测试抖音和小红书的解析服务接入。测试覆盖请求鉴权、媒体取件、文件大小上限和 MP4 校验。解析服务的 Bearer 令牌不会发送给媒体服务器。
 
-## 隔离 OneBot 端到端测试
+## 插件集成测试
 
-测试以临时数据目录启动配套 Core、官方适配器和插件包。使用本地合成 MP4 和模拟 WebSocket 协议端，不需要 QQ 账号。覆盖管理员命令、会话开关、插件重启、链接去重、托管媒体取件、拒收重试和时长限制。收到的媒体与原始 MP4 做逐字节比对。
+修改命令、会话开关或发送逻辑后，在插件根目录运行 `go test -race ./tests/integration`。`go test -race ./...` 也会运行这组测试。`plugintest` 在临时目录中启动真实 Core 和回环适配器，无需安装 OneBot 或配置账号。
 
-```fish
-uv run tests/integration/core_onebot.py \
-  --core /path/to/alonabot \
-  --adapter /path/to/adapter.tar.gz \
-  --plugin /path/to/plugin.tar.gz \
-  --tools-dir /path/to/ffmpeg-tools
-```
+- 管理命令测试检查普通成员权限、私聊限制，以及退出后其他平台重复模板的顺序和令牌。
+- 自动解析测试使用无效代理让解析在联网前返回错误，借此验证全局开关、会话覆盖、提及对象、图文链接和媒体消息的处理。
+- 投递测试用本地字节代替下载结果，检查视频和附件经过 Core 后的内容、拒收重试与成功后的冷却。真实 MP4 校验由前面的解析服务测试覆盖。
 
-运行脚本需要 Python 3.11、websockets 15 和支持 libx264 的 FFmpeg。可选的站点测试接收 `VIDEO_TEST_PUBLIC_URL`、`VIDEO_TEST_PROXY`、`VIDEO_TEST_DOH` 和 `VIDEO_TEST_MAX_MIB`。
+## 公网站点测试
+
+可选的站点测试接收 `VIDEO_TEST_PUBLIC_URL`、`VIDEO_TEST_PROXY`、`VIDEO_TEST_DOH` 和 `VIDEO_TEST_MAX_MIB`。
 
 ```fish
 env VIDEO_TEST_PUBLIC_URL=https://www.bilibili.com/video/BV1GJ411x7h7 \

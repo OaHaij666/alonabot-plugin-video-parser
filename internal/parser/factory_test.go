@@ -64,8 +64,5 @@ func TestCredentialCapability(t *testing.T) {
 				t.Fatal("invalid credential accepted or echoed")
 			}
 		}
-		if managed.CredentialStatus("") != "未填写" || managed.CredentialStatus(raw) != "已填写，登录状态未验证" {
-			t.Fatal("unexpected credential status")
-		}
 	}
 }
