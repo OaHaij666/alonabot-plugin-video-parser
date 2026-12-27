@@ -1,4 +1,4 @@
-package live_test
+package parser_test
 
 import (
 	"context"
@@ -11,7 +11,7 @@ import (
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/video"
 )
 
-func TestPublicFixture(t *testing.T) {
+func TestDownloadPublicVideo(t *testing.T) {
 	raw := os.Getenv("VIDEO_TEST_PUBLIC_URL")
 	if raw == "" {
 		t.Skip("set VIDEO_TEST_PUBLIC_URL to run the public fixture test")

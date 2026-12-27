@@ -1,4 +1,4 @@
-package integration_test
+package plugin_test
 
 import (
 	"testing"
@@ -10,7 +10,7 @@ import (
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/config"
 )
 
-func TestAdminCommands(t *testing.T) {
+func TestAdminPermissionsAndCredentialRemoval(t *testing.T) {
 	const fixture = `{"parsers":[
   {"douyin":{"endpoint":"https://example.org","token":"first"}},
   {"bilibili":{"credential":"{\"access_token\":\"fixture\"}"}},

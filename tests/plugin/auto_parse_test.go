@@ -1,4 +1,4 @@
-package integration_test
+package plugin_test
 
 import (
 	"testing"
@@ -10,7 +10,7 @@ import (
 )
 
 // 无效代理让解析在联网前返回确定的错误，可观察消息是否真正进入后台任务。
-func TestSessionOverride(t *testing.T) {
+func TestAutoParseRespectsSessionAndMessageFilters(t *testing.T) {
 	const url = "https://www.bilibili.com/video/av1"
 	const failure = "配置的解析服务无法处理此链接。"
 	admin := plugintest.User{ID: "owner"}
@@ -30,7 +30,7 @@ func TestSessionOverride(t *testing.T) {
 	h.Message(group, member, message.Chain{message.Mention(plugintest.AccountID), message.Text(url)}).RequireReply(t, failure)
 }
 
-func TestGlobalOptOut(t *testing.T) {
+func TestSessionCanEnableAutoParseWhenGloballyDisabled(t *testing.T) {
 	p := plugin.New()
 	admin := plugintest.User{ID: "owner"}
 	h := plugintest.New(t).Plugin(p).Admin(admin.ID).Config(p, `{"auto_parse":false,"proxy":"invalid"}`).Start()

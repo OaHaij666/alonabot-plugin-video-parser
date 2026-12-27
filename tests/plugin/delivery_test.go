@@ -1,4 +1,4 @@
-package integration_test
+package plugin_test
 
 import (
 	"context"
@@ -30,7 +30,7 @@ func (localVideo) Parse(_ context.Context, _ link.Link, dir string, _ video.Opti
 	return video.File{Path: path, Info: video.Info{Duration: time.Second}}, os.WriteFile(path, []byte(payload), 0o600)
 }
 
-func TestDeliveryCooldown(t *testing.T) {
+func TestDeliveryRetriesAfterRejectionAndCoolsDownAfterSuccess(t *testing.T) {
 	for _, mode := range []string{"video", "file"} {
 		t.Run(mode, func(t *testing.T) {
 			item, ok := parser.NewFactory().ResolvableURL("https://www.bilibili.com/video/av1")
