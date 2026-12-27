@@ -10,7 +10,6 @@ import (
 	"os"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/safehttp"
 )
@@ -53,7 +52,7 @@ func extractorHeaders(headers http.Header) http.Header {
 	clean := make(http.Header)
 	for _, key := range []string{"User-Agent", "Referer", "Origin", "Accept"} {
 		value := headers.Get(key)
-		if value == "" || len(value) > 1024 || strings.ContainsAny(value, "\r\n\x00") {
+		if value == "" || len(value) > maxHeaderValueBytes || strings.ContainsAny(value, "\r\n\x00") {
 			continue
 		}
 		if key == "Referer" || key == "Origin" {
@@ -93,7 +92,7 @@ func Download(ctx context.Context, client *http.Client, info Info, formats []For
 	}
 	a := access{client: client}
 	formats = rankedFormats(formats)
-	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, formatTimeout)
 	defer cancel()
 	var direct, hls []Format
 	var lastErr error
@@ -137,7 +136,7 @@ func Download(ctx context.Context, client *http.Client, info Info, formats []For
 
 	// 3. 在直链与 HLS 之间分配尝试次数，优先下载直链。
 	const attempts = 6
-	hlsBudget := min(len(hls), 3)
+	hlsBudget := min(len(hls), maxHLSAttempts)
 	directBudget := min(len(direct), attempts-hlsBudget)
 	hlsBudget = min(len(hls), attempts-directBudget)
 	for _, format := range limitCandidates(direct, directBudget) {
@@ -211,7 +210,7 @@ func bestAudio(formats []Format, limit int64) *Format {
 }
 
 func (a *access) tryDirect(ctx context.Context, file File, format Format, formats []Format, dir string, limits Limits) (File, error) {
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, trackTimeout)
 	defer cancel()
 	path, size, err := a.downloadTrack(ctx, format, dir, limits.Bytes)
 	if err != nil {
@@ -281,5 +280,5 @@ func CleanMetadata(raw string) string {
 		return r
 	}, raw)
 	runes := []rune(strings.TrimSpace(clean))
-	return string(runes[:min(len(runes), 240)])
+	return string(runes[:min(len(runes), maxMetadataRunes)])
 }

@@ -43,7 +43,7 @@ func RunHelper(ctx context.Context, dir, name string, output io.Writer, args ...
 		cmd.Env = append(cmd.Env, "SystemRoot="+os.Getenv("SystemRoot"))
 	}
 	cmd.Stdout = output
-	cmd.WaitDelay = 2 * time.Second
+	cmd.WaitDelay = helperWaitDelay
 	if err := cmd.Run(); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -109,7 +109,7 @@ func Verify(ctx context.Context, file File, path string, limits Limits) (File, e
 	}
 
 	// 2. 让 ffprobe 只读取本地媒体，获取容器和各轨道的信息。
-	probeCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	probeCtx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
 	var probe struct {
 		Format struct {
@@ -129,9 +129,9 @@ func Verify(ctx context.Context, file File, path string, limits Limits) (File, e
 			} `json:"disposition"`
 		} `json:"streams"`
 	}
-	args := append([]string{"-v", "error", "-max_alloc", "67108864"}, mp4Input()...)
+	args := append([]string{"-v", "error", "-max_alloc", maxAllocation}, mp4Input()...)
 	args = append(args, "-show_entries", "format=duration:format_tags=major_brand:stream=codec_name,codec_type,width,height,duration:stream_disposition=attached_pic", "-of", "json", "-i", absolute)
-	if err := HelperJSON(probeCtx, filepath.Dir(absolute), "ffprobe", 64<<10, &probe, args...); err != nil {
+	if err := HelperJSON(probeCtx, filepath.Dir(absolute), "ffprobe", maxProbeBytes, &probe, args...); err != nil {
 		if ctx.Err() != nil {
 			return file, ctx.Err()
 		}
@@ -191,9 +191,9 @@ func mergeMP4(ctx context.Context, file File, dir, videoPath, audioPath string, 
 	if err := out.Close(); err != nil {
 		return file, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, mergeTimeout)
 	defer cancel()
-	args := []string{"-nostdin", "-v", "error", "-max_alloc", "67108864", "-y"}
+	args := []string{"-nostdin", "-v", "error", "-max_alloc", maxAllocation, "-y"}
 	for _, track := range []string{videoPath, audioPath} {
 		args = append(args, mp4Input()...)
 		args = append(args, "-i", track)

@@ -77,6 +77,14 @@ func (l Link) Page(target *url.URL) (*url.URL, error) {
 	return &page, nil
 }
 
+const (
+	maxURLs        = 32
+	maxIDs         = 16
+	maxURLBytes    = 4096
+	bilibiliPrefix = "https://www.bilibili.com/video/"
+	acfunPrefix    = "https://www.acfun.cn/v/"
+)
+
 var (
 	urlPattern = regexp.MustCompile(`(?i)https?://[^\s<>"'\x{3000}，。！？；、（）【】]+`)
 	idPattern  = regexp.MustCompile(`(?i)\b(BV[0-9A-Za-z]{10}|av[0-9]+|ac[0-9]+)\b(?:[?&]p=[0-9]+)?`)
@@ -84,16 +92,16 @@ var (
 
 // Find 按正文中网址、独立视频编号的顺序，返回 match 接受的第一个链接。
 func Find[T any](text string, match func(string) (T, bool)) (T, bool) {
-	for _, raw := range urlPattern.FindAllString(text, 32) {
+	for _, raw := range urlPattern.FindAllString(text, maxURLs) {
 		raw = strings.TrimRight(raw, ").,;!?]}")
 		if l, ok := match(raw); ok {
 			return l, true
 		}
 	}
-	for _, id := range idPattern.FindAllString(urlPattern.ReplaceAllString(text, " "), 16) {
-		prefix := "https://www.bilibili.com/video/"
+	for _, id := range idPattern.FindAllString(urlPattern.ReplaceAllString(text, " "), maxIDs) {
+		prefix := bilibiliPrefix
 		if strings.EqualFold(id[:2], "ac") {
-			prefix = "https://www.acfun.cn/v/"
+			prefix = acfunPrefix
 		}
 		id = strings.ToUpper(id[:2]) + id[2:]
 		if strings.HasPrefix(id, "AC") || strings.HasPrefix(id, "AV") {
@@ -109,7 +117,7 @@ func Find[T any](text string, match func(string) (T, bool)) (T, bool) {
 
 // URL 只接受无用户信息和显式端口的 HTTP(S) 链接，统一为 HTTPS 并移除片段。
 func URL(raw string) (*url.URL, bool) {
-	if len(raw) > 4096 {
+	if len(raw) > maxURLBytes {
 		return nil, false
 	}
 	u, err := url.Parse(raw)

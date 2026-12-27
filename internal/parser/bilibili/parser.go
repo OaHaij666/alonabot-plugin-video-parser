@@ -19,12 +19,12 @@ func New() *Parser {
 	return &Parser{link.Rule{
 		ID:        "bilibili",
 		Aliases:   []string{"b站", "b 站", "哔哩哔哩"},
-		Hosts:     []string{"bilibili.com", "b23.tv"},
+		Hosts:     []string{"bilibili.com", shortHost},
 		Path:      regexp.MustCompile(`/video/|^/[^/]+/?$`),
 		Valid:     valid,
-		Video:     func(host, path string) bool { return host != "b23.tv" },
-		Short:     func(u *url.URL) bool { return u.Host == "b23.tv" },
-		QueryKey:  "p",
+		Video:     func(host, path string) bool { return host != shortHost },
+		Short:     func(u *url.URL) bool { return u.Host == shortHost },
+		QueryKey:  partKey,
 		Normalize: normalize,
 	}}
 }
@@ -32,7 +32,7 @@ func New() *Parser {
 var biliVideo = regexp.MustCompile(`(?i)^/video/(BV[0-9A-Za-z]{10}|av[0-9]+)/?$`)
 
 func valid(host string, u *url.URL) bool {
-	if host == "b23.tv" {
+	if host == shortHost {
 		return link.ShortCode(u.Path)
 	}
 	return biliVideo.MatchString(u.Path)
@@ -40,19 +40,19 @@ func valid(host string, u *url.URL) bool {
 
 func normalize(original, page *url.URL) error {
 	q := page.Query()
-	page.Host = "www.bilibili.com"
-	part, err := strconv.Atoi(q.Get("p"))
+	page.Host = pageHost
+	part, err := strconv.Atoi(q.Get(partKey))
 
 	// 短链跳转可能丢失分 P，优先保留用户在短链上指定的后续分集。
-	if original.Host == "b23.tv" {
-		if requested, e := strconv.Atoi(original.Query().Get("p")); e == nil && requested > 1 {
+	if original.Host == shortHost {
+		if requested, e := strconv.Atoi(original.Query().Get(partKey)); e == nil && requested > 1 {
 			part, err = requested, nil
 		}
 	}
 	if err != nil || part < 1 {
 		part = 1
 	}
-	page.RawQuery = url.Values{"p": {strconv.Itoa(part)}}.Encode()
+	page.RawQuery = url.Values{partKey: {strconv.Itoa(part)}}.Encode()
 	return nil
 }
 
@@ -70,7 +70,7 @@ func (p *Parser) resolve(a *resolve.Request) (video.File, error) {
 	file, err := a.ExtractPage(resolve.Extractor{Names: "BiliBili", Fallback: Download}, page.String())
 
 	// 通用页面可能只给出第一集的地址。其他分 P 解析失败时直接返回，避免发错视频。
-	if resolve.Terminal(err) || page.Query().Get("p") != "1" {
+	if resolve.Terminal(err) || page.Query().Get(partKey) != "1" {
 		return file, err
 	}
 	a.Info, a.ExtractorErr = file.Info, err

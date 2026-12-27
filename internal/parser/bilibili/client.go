@@ -21,11 +21,11 @@ import (
 // Download 按分 P 下载公开的 HTML5 视频。调用方须传入带重定向检查的 safehttp 客户端并负责清理 dir。
 func Download(ctx context.Context, client *http.Client, file video.File, canonicalURL, dir string, limits video.Limits) (video.File, error) {
 	// 1. 从规范化链接提取稿件编号和分 P 序号。
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, publicTimeout)
 	defer cancel()
 	api := &http.Client{Transport: client.Transport, Timeout: client.Timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	u, ok := link.URL(canonicalURL)
-	if !ok || u.Host != "www.bilibili.com" || !biliVideo.MatchString(u.Path) {
+	if !ok || u.Host != pageHost || !biliVideo.MatchString(u.Path) {
 		return file, errors.New("bilibili: invalid video URL")
 	}
 	id := strings.TrimSuffix(u.Path[len("/video/"):], "/")
@@ -36,9 +36,9 @@ func Download(ctx context.Context, client *http.Client, file video.File, canonic
 		q.Set("aid", id[2:])
 	}
 	page := 1
-	if v := u.Query(); v.Has("p") {
+	if v := u.Query(); v.Has(partKey) {
 		var err error
-		page, err = strconv.Atoi(v.Get("p"))
+		page, err = strconv.Atoi(v.Get(partKey))
 		if err != nil || page < 1 {
 			return file, errors.New("bilibili: invalid page")
 		}
@@ -54,7 +54,7 @@ func Download(ctx context.Context, client *http.Client, file video.File, canonic
 			Duration int64
 		}
 	}
-	if err := get(ctx, api, "/x/web-interface/view", q, &view); err != nil {
+	if err := get(ctx, api, viewPath, q, &view); err != nil {
 		return file, fmt.Errorf("%w: %w", video.ErrUnavailable, err)
 	}
 
@@ -79,7 +79,7 @@ func Download(ctx context.Context, client *http.Client, file video.File, canonic
 			file.Info.Duration = time.Duration(part.Duration) * time.Second
 		}
 		q.Set("cid", strconv.FormatInt(part.CID, 10))
-		q.Set("fnval", "1")
+		q.Set("fnval", mp4Flag)
 		q.Set("platform", "html5")
 		return downloadPart(ctx, api, client, file, dir, limits, q)
 	}
@@ -96,11 +96,11 @@ func downloadPart(ctx context.Context, api, client *http.Client, file video.File
 		if err := client.CheckRedirect(req, via); err != nil {
 			return err
 		}
-		req.Header.Set("Referer", "https://www.bilibili.com/")
+		req.Header.Set("Referer", referer)
 		return nil
 	}
 	var lastErr error
-	for _, quality := range []string{"64", "16"} {
+	for _, quality := range []string{quality720p, quality360p} {
 		q.Set("qn", quality)
 		stream, size, err := playURL(ctx, api, q)
 		if ctx.Err() != nil {
@@ -116,7 +116,7 @@ func downloadPart(ctx context.Context, api, client *http.Client, file video.File
 			lastErr = safehttp.ErrTooLarge
 			continue
 		}
-		candidate, err := video.DownloadMP4(ctx, &media, file.Info, stream, http.Header{"Referer": {"https://www.bilibili.com/"}}, dir, limits)
+		candidate, err := video.DownloadMP4(ctx, &media, file.Info, stream, http.Header{"Referer": {referer}}, dir, limits)
 		if err == nil || errors.Is(err, video.ErrDuration) || errors.Is(err, video.ErrHelper) {
 			return candidate, err
 		}
@@ -134,7 +134,7 @@ func playURL(ctx context.Context, api *http.Client, q url.Values) (string, int64
 			Size int64
 		}
 	}
-	if err := get(ctx, api, "/x/player/playurl", q, &play); err != nil {
+	if err := get(ctx, api, playPath, q, &play); err != nil {
 		return "", 0, err
 	}
 	if len(play.DURL) != 1 {
@@ -158,8 +158,8 @@ func AllowedMediaURL(u *url.URL) bool {
 }
 
 func get(ctx context.Context, api *http.Client, path string, q url.Values, out any) error {
-	u := &url.URL{Scheme: "https", Host: "api.bilibili.com", Path: path, RawQuery: q.Encode()}
-	resp, err := safehttp.Get(ctx, api, u, http.Header{"User-Agent": {"alonabot-plugin-video-parser"}, "Referer": {"https://www.bilibili.com/"}})
+	u := &url.URL{Scheme: "https", Host: apiHost, Path: path, RawQuery: q.Encode()}
+	resp, err := safehttp.Get(ctx, api, u, http.Header{"User-Agent": {"alonabot-plugin-video-parser"}, "Referer": {referer}})
 	if err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -168,7 +168,7 @@ func get(ctx context.Context, api *http.Client, path string, q url.Values, out a
 	}
 	defer resp.Body.Close()
 	var body bytes.Buffer
-	if err := safehttp.Copy(&body, resp.Body, 512<<10); err != nil {
+	if err := safehttp.Copy(&body, resp.Body, maxAPIBytes); err != nil {
 		return err
 	}
 	var result struct {

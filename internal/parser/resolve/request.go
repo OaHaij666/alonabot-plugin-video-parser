@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"time"
 
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/link"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/preview"
@@ -37,7 +36,7 @@ func (a *Request) external() (video.File, error, bool) {
 	if a.Opts.Endpoint == "" {
 		return video.File{}, nil, false
 	}
-	ctx, cancel := context.WithTimeout(a.Ctx, 8*time.Second)
+	ctx, cancel := context.WithTimeout(a.Ctx, externalTimeout)
 	r, err := a.resolve(ctx, a.Item, a.Opts)
 	cancel()
 	if err == nil {

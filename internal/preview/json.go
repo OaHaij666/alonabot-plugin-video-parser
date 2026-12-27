@@ -43,7 +43,7 @@ func decodeJSON(body []byte) (any, error) {
 // Only descend through recognized document and media fields. Besides bounding
 // recursion, this avoids treating unrelated preloads and image URLs as videos.
 func jsonVideo(value any, pageURL *url.URL, depth int, inVideo, linkedData bool) Result {
-	if depth > 24 {
+	if depth > maxJSONDepth {
 		return Result{}
 	}
 	var fallback Result

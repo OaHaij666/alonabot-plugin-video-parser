@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-var directDial = (&net.Dialer{Timeout: 5 * time.Second}).DialContext
+var directDial = (&net.Dialer{Timeout: dialTimeout}).DialContext
 
 // ClientThrough uses a trusted HTTP(S) proxy after validating and pinning each destination IP.
 func ClientThrough(ctx context.Context, operatorProxy, dnsOverHTTPS string) (*http.Client, error) {
@@ -47,9 +47,9 @@ func upstreamDial(raw string) (dialFunc, error) {
 	}
 	port := u.Port()
 	if port == "" {
-		port = "80"
+		port = httpPort
 		if u.Scheme == "https" {
-			port = "443"
+			port = httpsPort
 		}
 	}
 	proxyAddr := net.JoinHostPort(u.Hostname(), port)
@@ -68,7 +68,7 @@ func upstreamDial(raw string) (dialFunc, error) {
 }
 
 func connect(ctx context.Context, conn net.Conn, proxy *url.URL, destination string) (net.Conn, error) {
-	deadline := time.Now().Add(8 * time.Second)
+	deadline := time.Now().Add(proxyConnectTimeout)
 	if t, ok := ctx.Deadline(); ok && t.Before(deadline) {
 		deadline = t
 	}
@@ -92,7 +92,7 @@ func connect(ctx context.Context, conn net.Conn, proxy *url.URL, destination str
 		return nil, errors.New("operator proxy CONNECT failed")
 	}
 	// Keep the response header bounded even when the operator proxy is faulty.
-	reader := bufio.NewReader(&headerConn{Conn: conn, remaining: 32 << 10})
+	reader := bufio.NewReader(&headerConn{Conn: conn, remaining: maxConnectHeaders})
 	resp, err := http.ReadResponse(reader, req)
 	if err != nil || resp.StatusCode != http.StatusOK {
 		return nil, errors.New("operator proxy rejected the public IP tunnel")

@@ -17,6 +17,13 @@ import (
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/safehttp"
 )
 
+const (
+	// MIME 用于上传和发送已校验的 MP4。
+	MIME = "video/mp4"
+	// Filename 为聊天附件的默认文件名。
+	Filename = "video.mp4"
+)
+
 var (
 	// ErrPlatformPending 表示已识别平台，但尚无下载策略。
 	ErrPlatformPending = errors.New("video parsing is not implemented for this platform")

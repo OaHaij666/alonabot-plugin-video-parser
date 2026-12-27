@@ -24,12 +24,14 @@ func New() *Parser {
 		Video: func(host, path string) bool { return true },
 		ShareQuery: func(u *url.URL) url.Values {
 			if id := strings.TrimPrefix(u.Path, "/ugc/share/"); qzoneShareID.MatchString(id) {
-				return url.Values{"appid": {"311"}, "ciphertext": {id}}
+				return url.Values{"appid": {shareAppID}, "ciphertext": {id}}
 			}
 			return nil
 		},
 	}}
 }
+
+const shareAppID = "311"
 
 var qzoneShareID = regexp.MustCompile(`^[0-9A-Fa-f]{32}$`)
 

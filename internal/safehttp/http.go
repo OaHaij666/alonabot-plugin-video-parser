@@ -11,7 +11,6 @@ import (
 	"net/netip"
 	"net/url"
 	"strings"
-	"time"
 )
 
 // ErrTooLarge reports that the response exceeded the caller’s byte limit.
@@ -47,7 +46,7 @@ func CheckURL(u *url.URL) error {
 	if u == nil || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.Opaque != "" || u.Hostname() == "" {
 		return errors.New("invalid HTTP URL")
 	}
-	if port := u.Port(); port != "" && (u.Scheme == "https" && port != "443" || u.Scheme == "http" && port != "80") {
+	if port := u.Port(); port != "" && (u.Scheme == "https" && port != httpsPort || u.Scheme == "http" && port != httpPort) {
 		return errors.New("unsupported HTTP port")
 	}
 	if ip, err := netip.ParseAddr(u.Hostname()); err == nil && !publicIP(ip) {
@@ -66,14 +65,14 @@ func guardDial(next dialFunc, lookup lookupIP) dialFunc {
 
 func dialPublic(ctx context.Context, network, address string, next dialFunc, resolve lookupIP) (net.Conn, error) {
 	host, port, err := net.SplitHostPort(address)
-	if err != nil || (port != "443" && port != "80") {
+	if err != nil || (port != httpsPort && port != httpPort) {
 		return nil, errors.New("unsupported destination")
 	}
 	host = strings.TrimSuffix(host, ".")
 	if !strings.Contains(host, ".") && !strings.Contains(host, ":") {
 		return nil, errors.New("destination must be a public host")
 	}
-	lookup, cancel := context.WithTimeout(ctx, 5*time.Second)
+	lookup, cancel := context.WithTimeout(ctx, dnsTimeout)
 	defer cancel()
 	ip, ipErr := netip.ParseAddr(host)
 	var ips []netip.Addr
@@ -112,10 +111,10 @@ func New() *http.Client { return client(guardDial(directDial, systemLookup)) }
 
 func client(dial dialFunc) *http.Client {
 	return &http.Client{
-		Transport: &http.Transport{DialContext: dial, ForceAttemptHTTP2: true, TLSHandshakeTimeout: 8 * time.Second,
-			ResponseHeaderTimeout: 12 * time.Second, IdleConnTimeout: 30 * time.Second, MaxResponseHeaderBytes: 128 << 10},
+		Transport: &http.Transport{DialContext: dial, ForceAttemptHTTP2: true, TLSHandshakeTimeout: tlsTimeout,
+			ResponseHeaderTimeout: responseTimeout, IdleConnTimeout: idleTimeout, MaxResponseHeaderBytes: maxResponseHeaders},
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			if len(via) >= 8 {
+			if len(via) >= maxRedirects {
 				return errors.New("too many redirects")
 			}
 			// Redirects must not relay signed query strings as referrers.
@@ -143,7 +142,7 @@ func Get(ctx context.Context, client *http.Client, u *url.URL, headers http.Head
 		req.Header = make(http.Header)
 	}
 	if req.Header.Get("User-Agent") == "" {
-		req.Header.Set("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36")
+		req.Header.Set("User-Agent", browserAgent)
 	}
 	resp, err := client.Do(req)
 	if err != nil {

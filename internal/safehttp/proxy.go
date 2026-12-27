@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"time"
 )
 
 // Proxy exposes an ephemeral, forward-only HTTP proxy for a trusted extractor subprocess.
@@ -23,9 +22,9 @@ func Proxy(ctx context.Context, operatorProxy, dnsOverHTTPS string) (string, err
 	}
 	transport := client(dial).Transport.(*http.Transport)
 	server := &http.Server{
-		ReadHeaderTimeout: 5 * time.Second,
-		IdleTimeout:       10 * time.Second,
-		MaxHeaderBytes:    64 << 10,
+		ReadHeaderTimeout: proxyHeaderTimeout,
+		IdleTimeout:       proxyIdleTimeout,
+		MaxHeaderBytes:    maxProxyHeaders,
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.Method == http.MethodConnect {
@@ -38,7 +37,7 @@ func Proxy(ctx context.Context, operatorProxy, dnsOverHTTPS string) (string, err
 			}
 			req := r.Clone(r.Context())
 			req.RequestURI, req.Host = "", req.URL.Host
-			req.Body = http.MaxBytesReader(w, req.Body, 2<<20)
+			req.Body = http.MaxBytesReader(w, req.Body, maxProxyBody)
 			removeHopHeaders(req.Header)
 			resp, err := transport.RoundTrip(req)
 			if err != nil {
@@ -65,7 +64,7 @@ func Proxy(ctx context.Context, operatorProxy, dnsOverHTTPS string) (string, err
 
 func tunnel(w http.ResponseWriter, r *http.Request, dial dialFunc) {
 	_, port, err := net.SplitHostPort(r.Host)
-	if err != nil || port != "443" || CheckURL(&url.URL{Scheme: "https", Host: r.Host}) != nil {
+	if err != nil || port != httpsPort || CheckURL(&url.URL{Scheme: "https", Host: r.Host}) != nil {
 		http.Error(w, "invalid tunnel target", http.StatusBadRequest)
 		return
 	}

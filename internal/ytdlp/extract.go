@@ -7,7 +7,6 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
-	"time"
 
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/safehttp"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/video"
@@ -28,7 +27,7 @@ const extractorTemplate = `{"title":%(title)j,"uploader":%(uploader)j,"channel":
 // Extract 仅启用 names 中以逗号分隔的提取器，读取首个条目的元数据。
 func Extract(ctx context.Context, names, page, dir, operatorProxy, dnsOverHTTPS string) (Metadata, error) {
 	var meta Metadata
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, extractTimeout)
 	defer cancel()
 	proxy, err := safehttp.Proxy(ctx, operatorProxy, dnsOverHTTPS)
 	if err != nil {
@@ -37,11 +36,11 @@ func Extract(ctx context.Context, names, page, dir, operatorProxy, dnsOverHTTPS 
 	args := []string{
 		"--ignore-config", "--no-plugin-dirs", "--no-remote-components", "--no-js-runtimes", "--no-cache-dir",
 		"--no-playlist", "--playlist-items", "1", "--no-check-formats", "--no-progress", "--no-warnings", "--simulate",
-		"--socket-timeout", "8", "--retries", "0", "--extractor-retries", "0", "--proxy", proxy,
+		"--socket-timeout", metadataSocketSeconds, "--retries", noRetries, "--extractor-retries", noRetries, "--proxy", proxy,
 		"--use-extractors", exactExtractorNames(names), "--output-na-placeholder", "null", "--print", extractorTemplate,
 	}
 	args = append(args, "--", page)
-	if err := video.HelperJSON(ctx, dir, "yt-dlp", 1<<20, &meta, args...); err != nil {
+	if err := video.HelperJSON(ctx, dir, executable, maxMetadataBytes, &meta, args...); err != nil {
 		return meta, err
 	}
 	return meta, nil

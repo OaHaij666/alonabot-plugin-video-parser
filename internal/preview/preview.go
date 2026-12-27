@@ -22,6 +22,8 @@ var ErrDocumentTooLarge = errors.New("preview document too large")
 // MaxDocumentBytes bounds the input size accepted by the extractors.
 const MaxDocumentBytes = 8 << 20
 
+const maxJSONDepth = 24
+
 // Result contains metadata advertised by the document. Duration is zero when unknown.
 // MediaURL is an unverified HTTP(S) candidate. The caller must validate its destination
 // and each redirect before fetching it, then verify the response and enforce transfer limits.

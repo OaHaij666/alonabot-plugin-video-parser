@@ -109,7 +109,7 @@ func (a *Request) ExtractorURL() (*url.URL, error) {
 	}
 	target := item.URL
 	if item.IsShort() {
-		redirectCtx, cancel := context.WithTimeout(a.Ctx, 10*time.Second)
+		redirectCtx, cancel := context.WithTimeout(a.Ctx, redirectTimeout)
 		defer cancel()
 		resp, err := safehttp.Get(redirectCtx, a.Client, target, nil)
 		if err != nil {

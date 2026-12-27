@@ -1,4 +1,4 @@
-package autoparse
+package task
 
 import (
 	"sync"

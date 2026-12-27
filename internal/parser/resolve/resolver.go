@@ -75,7 +75,7 @@ func (a *Request) resolve(ctx context.Context, item link.Link, opts video.Option
 		return preview.Result{}, video.ErrBackend
 	}
 	var buf bytes.Buffer
-	if err := safehttp.Copy(&buf, resp.Body, 64<<10); err != nil {
+	if err := safehttp.Copy(&buf, resp.Body, maxResolverBytes); err != nil {
 		return preview.Result{}, video.ErrBackend
 	}
 	var result struct {
@@ -84,7 +84,7 @@ func (a *Request) resolve(ctx context.Context, item link.Link, opts video.Option
 		MediaURL string `json:"video_url"`
 		Seconds  int64  `json:"duration_seconds"`
 	}
-	if err := json.Unmarshal(buf.Bytes(), &result); err != nil || result.MediaURL == "" || result.Seconds < 0 || result.Seconds > 86400 {
+	if err := json.Unmarshal(buf.Bytes(), &result); err != nil || result.MediaURL == "" || result.Seconds < 0 || result.Seconds > maxResolverSeconds {
 		return preview.Result{}, video.ErrBackend
 	}
 	return preview.Result{Title: result.Title, Author: result.Author, MediaURL: result.MediaURL, Duration: time.Duration(result.Seconds) * time.Second}, nil

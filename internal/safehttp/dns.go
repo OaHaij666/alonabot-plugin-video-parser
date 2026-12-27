@@ -30,7 +30,7 @@ func jsonDNS(raw string, dial dialFunc) (lookupIP, error) {
 		return nil, errors.New("invalid DNS-over-HTTPS URL")
 	}
 	upstream := client(guardDial(dial, systemLookup))
-	upstream.Timeout = 5 * time.Second
+	upstream.Timeout = dnsTimeout
 	upstream.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	type cached struct {
 		ips   []netip.Addr
@@ -45,19 +45,19 @@ func jsonDNS(raw string, dial dialFunc) (lookupIP, error) {
 		if time.Now().Before(entry.until) {
 			return entry.ips, nil
 		}
-		ips, ttl, err := lookupDNS(ctx, upstream, endpoint, host, 1)
+		ips, ttl, err := lookupDNS(ctx, upstream, endpoint, host, dnsA)
 		if err != nil || len(ips) == 0 {
-			ips, ttl, err = lookupDNS(ctx, upstream, endpoint, host, 28)
+			ips, ttl, err = lookupDNS(ctx, upstream, endpoint, host, dnsAAAA)
 		}
 		if err != nil || len(ips) == 0 {
 			return nil, errors.New("DNS-over-HTTPS lookup failed")
 		}
 		if ttl > 0 {
 			mu.Lock()
-			if len(cache) >= 256 {
+			if len(cache) >= maxDNSHosts {
 				clear(cache)
 			}
-			cache[host] = cached{ips: ips, until: time.Now().Add(min(ttl, 5*time.Minute))}
+			cache[host] = cached{ips: ips, until: time.Now().Add(ttl)}
 			mu.Unlock()
 		}
 		return ips, nil
@@ -73,7 +73,7 @@ func lookupDNS(ctx context.Context, upstream *http.Client, endpoint *url.URL, ho
 	}
 	defer resp.Body.Close()
 	var payload limitedBytes
-	if err := Copy(&payload, resp.Body, 64<<10); err != nil {
+	if err := Copy(&payload, resp.Body, maxDNSResponse); err != nil {
 		return nil, 0, err
 	}
 	var doc struct {
@@ -88,13 +88,13 @@ func lookupDNS(ctx context.Context, upstream *http.Client, endpoint *url.URL, ho
 		return nil, 0, errors.New("invalid DNS-over-HTTPS response")
 	}
 	var ips []netip.Addr
-	ttl := int64(300)
+	ttl := int64(maxDNSTTL / time.Second)
 	for _, answer := range doc.Answer {
 		if answer.Type != kind {
 			continue
 		}
 		ip, err := netip.ParseAddr(answer.Data)
-		if err != nil || !publicIP(ip) || (kind == 1) != ip.Is4() {
+		if err != nil || !publicIP(ip) || (kind == dnsA) != ip.Is4() {
 			return nil, 0, errors.New("DNS-over-HTTPS returned an invalid destination")
 		}
 		ttl = min(ttl, answer.TTL)

@@ -81,7 +81,7 @@ func (a *access) hlsSegments(ctx context.Context, u *url.URL, headers http.Heade
 	}
 	defer resp.Body.Close()
 	var data bytes.Buffer
-	if err := safehttp.Copy(&data, resp.Body, 512<<10); err != nil {
+	if err := safehttp.Copy(&data, resp.Body, maxPlaylistBytes); err != nil {
 		return nil, 0, err
 	}
 	return parseHLS(&data, resp.Request.URL)
@@ -108,14 +108,14 @@ func parseHLS(body io.Reader, base *url.URL) ([]*url.URL, float64, error) {
 		case strings.HasPrefix(line, "#EXTINF:"):
 			value, _, _ := strings.Cut(strings.TrimPrefix(line, "#EXTINF:"), ",")
 			seconds, err := strconv.ParseFloat(value, 64)
-			if err != nil || !(seconds > 0 && seconds <= 3600) || pending != 0 {
+			if err != nil || !(seconds > 0 && seconds <= maxSegmentSeconds) || pending != 0 {
 				return nil, 0, ErrFormat
 			}
 			pending = seconds
 		case strings.HasPrefix(line, "#"):
 		default:
 			segment, err := base.Parse(line)
-			if err != nil || safehttp.CheckURL(segment) != nil || pending == 0 || len(segments) >= 2048 {
+			if err != nil || safehttp.CheckURL(segment) != nil || pending == 0 || len(segments) >= maxSegments {
 				return nil, 0, ErrFormat
 			}
 			segments = append(segments, segment)
