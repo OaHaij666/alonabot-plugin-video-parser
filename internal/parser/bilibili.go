@@ -18,7 +18,8 @@ func (a *access) bilibili() (video.File, error) {
 		return video.File{Info: a.info}, err
 	}
 	file, err := a.extractPage(extractor{names: "BiliBili", fallback: bilibili.Download}, page.String())
-	// Generic page metadata may describe the first part regardless of the requested CID.
+
+	// 通用页面可能只给出第一集的地址。其他分 P 解析失败时直接返回，避免发错视频。
 	if terminal(err) || page.Query().Get("p") != "1" {
 		return file, err
 	}
@@ -28,8 +29,10 @@ func (a *access) bilibili() (video.File, error) {
 
 type bilibiliParser struct{ platformParser }
 
+// DisplayName 返回私聊命令中显示的平台名。
 func (*bilibiliParser) DisplayName() string { return "B 站" }
 
+// ValidateCredential 允许留空，只在本地检查客户端令牌 JSON 的结构。
 func (*bilibiliParser) ValidateCredential(raw string) error {
 	if raw == "" {
 		return nil
@@ -43,6 +46,7 @@ func (*bilibiliParser) ValidateCredential(raw string) error {
 	return nil
 }
 
+// CredentialStatus 只报告是否填写，令牌有效性未经平台验证。
 func (*bilibiliParser) CredentialStatus(raw string) string {
 	if raw == "" {
 		return "未填写"
@@ -50,6 +54,7 @@ func (*bilibiliParser) CredentialStatus(raw string) string {
 	return "已填写，登录状态未验证"
 }
 
+// LoginHint 说明游客解析和客户端登录的可用范围。
 func (*bilibiliParser) LoginHint() string {
 	return "B 站目前使用游客解析，暂不支持扫码登录和令牌刷新。"
 }

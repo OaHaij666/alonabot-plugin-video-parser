@@ -12,6 +12,7 @@ import (
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/video"
 )
 
+// extractorURL 展开短链并核对最终平台，返回独立的网址副本供提取器使用。
 func (a *access) extractorURL(ctx context.Context, item link.Link) (*url.URL, error) {
 	if item.URL == nil || safehttp.CheckURL(item.URL) != nil {
 		return nil, video.ErrUnavailable
@@ -39,6 +40,8 @@ func (a *access) extractorURL(ctx context.Context, item link.Link) (*url.URL, er
 	case "bilibili":
 		page.Host = "www.bilibili.com"
 		part, err := strconv.Atoi(q.Get("p"))
+
+		// 短链跳转可能丢失分 P，优先保留用户在短链上指定的后续分集。
 		if host == "b23.tv" {
 			if requested, e := strconv.Atoi(item.URL.Query().Get("p")); e == nil && requested > 1 {
 				part, err = requested, nil

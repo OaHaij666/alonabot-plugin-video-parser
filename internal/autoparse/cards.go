@@ -1,4 +1,4 @@
-package plugin
+package autoparse
 
 import (
 	"encoding/json"
@@ -11,6 +11,7 @@ import (
 
 const maxShareJSON = 32 << 10
 
+// messageLink 按消息段顺序查找链接，同一文本段先查正文再查隐藏链接。
 func messageLink(chain message.Chain) (link.Link, bool) {
 	for _, segment := range chain {
 		switch segment := segment.(type) {
@@ -44,7 +45,7 @@ func shareLink(ext message.ExtensionSegment) (link.Link, bool) {
 	return linkInShareJSON(json.RawMessage(ext.PayloadJSON), 0)
 }
 
-// 按固定顺序检查卡片字段，兼容内层 JSON 被转义的消息。
+// linkInShareJSON 按固定顺序检查卡片字段，兼容内层 JSON 被转义的消息。
 func linkInShareJSON(raw json.RawMessage, depth int) (link.Link, bool) {
 	if depth >= 10 {
 		return link.Link{}, false

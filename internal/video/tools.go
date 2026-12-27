@@ -53,6 +53,7 @@ func RunHelper(ctx context.Context, dir, name string, output io.Writer, args ...
 	return nil
 }
 
+// HelperJSON 将工具输出解码到 result，超过 limit 字节时取消工具并返回 ErrFormat。
 func HelperJSON(ctx context.Context, dir, name string, limit int, result any, args ...string) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -73,6 +74,7 @@ type boundedOutput struct {
 	stop     context.CancelFunc
 }
 
+// Write 在工具输出超限时取消命令，保留此前已接收的数据。
 func (b *boundedOutput) Write(p []byte) (int, error) {
 	if len(p) > b.max-b.Len() {
 		b.tooLarge = true
@@ -88,7 +90,9 @@ func mp4Input() []string {
 	return []string{"-protocol_whitelist", "file", "-f", "mp4", "-enable_drefs", "0", "-use_absolute_path", "0"}
 }
 
+// Verify 校验 MP4 的大小、音视频编码和时长。超时长时返回实测时长，仅在成功时设置路径。
 func Verify(ctx context.Context, file File, path string, limits Limits) (File, error) {
+	// 1. 排除非普通文件、超大文件和缺少 MP4 文件头的输入。
 	stat, err := os.Lstat(path)
 	if err != nil || !stat.Mode().IsRegular() || stat.Size() <= 0 {
 		return file, ErrFormat
@@ -103,6 +107,8 @@ func Verify(ctx context.Context, file File, path string, limits Limits) (File, e
 	if err != nil {
 		return file, ErrFormat
 	}
+
+	// 2. 让 ffprobe 只读取本地媒体，获取容器和各轨道的信息。
 	probeCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 	var probe struct {
@@ -134,6 +140,8 @@ func Verify(ctx context.Context, file File, path string, limits Limits) (File, e
 		}
 		return file, ErrFormat
 	}
+
+	// 3. 排除封面后要求恰好一条 H.264 视频轨，以容器和各轨道的最长时长为准。
 	duration, err := time.ParseDuration(probe.Format.Duration + "s")
 	if err != nil || duration <= 0 || probe.Format.Tags.Brand == "qt  " {
 		return file, ErrFormat

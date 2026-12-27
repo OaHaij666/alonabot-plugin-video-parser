@@ -115,12 +115,7 @@ func TestBilibiliRoutes(t *testing.T) {
 
 func TestCredentialCapability(t *testing.T) {
 	for _, p := range NewFactory().Parsers() {
-		managed, ok := p.(interface {
-			DisplayName() string
-			ValidateCredential(string) error
-			CredentialStatus(string) string
-			LoginHint() string
-		})
+		managed, ok := p.(CredentialParser)
 		if ok != (p.Name() == "bilibili") {
 			t.Fatalf("unexpected credential support for %s", p.Name())
 		}

@@ -1,4 +1,4 @@
-// Package bilibili resolves public Bilibili videos.
+// Package bilibili 通过游客接口查询 B 站稿件和分 P 的播放地址。
 package bilibili
 
 import (
@@ -18,8 +18,9 @@ import (
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/video"
 )
 
-// Download tries the public HTML5 qualities in order, using only the safehttp transport.
+// Download 按分 P 下载公开的 HTML5 视频。调用方须传入带重定向检查的 safehttp 客户端并负责清理 dir。
 func Download(ctx context.Context, client *http.Client, file video.File, canonicalURL, dir string, limits video.Limits) (video.File, error) {
+	// 1. 从规范化链接提取稿件编号和分 P 序号。
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	api := &http.Client{Transport: client.Transport, Timeout: client.Timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
@@ -42,6 +43,8 @@ func Download(ctx context.Context, client *http.Client, file video.File, canonic
 			return file, errors.New("bilibili: invalid page")
 		}
 	}
+
+	// 2. 查询稿件详情，取得各分 P 对应的 CID 和时长。
 	var view struct {
 		Title string
 		Owner struct{ Name string }
@@ -54,6 +57,8 @@ func Download(ctx context.Context, client *http.Client, file video.File, canonic
 	if err := get(ctx, api, "/x/web-interface/view", q, &view); err != nil {
 		return file, fmt.Errorf("%w: %w", video.ErrUnavailable, err)
 	}
+
+	// 3. 仅为选中的分 P 请求播放地址，保留已有的标题和作者。
 	for _, part := range view.Pages {
 		if part.Page != page {
 			continue
@@ -143,7 +148,7 @@ func playURL(ctx context.Context, api *http.Client, q url.Values) (string, int64
 	return stream.URL, stream.Size, nil
 }
 
-// AllowedMediaURL also applies to download redirects before safehttp dials them.
+// AllowedMediaURL 检查媒体地址是否属于允许的域名，首次请求和每次重定向都要检查。
 func AllowedMediaURL(u *url.URL) bool {
 	if safehttp.CheckURL(u) != nil || u.Scheme != "https" {
 		return false

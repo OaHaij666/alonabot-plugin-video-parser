@@ -10,6 +10,7 @@ import (
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/video"
 )
 
+// TikTok 列出视频页和短链所需的提取器名称。
 const TikTok = "TikTok,vm.tiktok"
 
 // TikTokMP4 keeps the page and media requests in the same yt-dlp session.
@@ -61,6 +62,7 @@ type limitedVideoOutput struct {
 	overflow  bool
 }
 
+// Write 在整块数据超出剩余字节数时取消下载，拒绝写入这一块。
 func (w *limitedVideoOutput) Write(p []byte) (int, error) {
 	if int64(len(p)) > w.remaining {
 		w.overflow = true

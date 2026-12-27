@@ -1,4 +1,4 @@
-package plugin
+package autoparse
 
 import (
 	"context"
@@ -18,6 +18,7 @@ import (
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/video"
 )
 
+// process 在任务目录中下载并回发视频，返回时释放并发名额并清理临时文件。
 func (p *handler) process(c *sdk.ContinuationContext, platform parser.Parser, item link.Link) error {
 	// 图文混排链接可能只有图片，仅明确的视频链接需要失败提示。
 	fail := func(text string) error {
@@ -26,6 +27,8 @@ func (p *handler) process(c *sdk.ContinuationContext, platform parser.Parser, it
 		}
 		return c.Reply(text)
 	}
+
+	// 1. 按实例、会话和视频去重，同时申请插件的并发名额。
 	cfg := c.Config()
 	key := jobKey{c.Instance(), c.Session(), item.Key()}
 	window := time.Duration(cfg.Int("dedup_seconds")) * time.Second
@@ -39,6 +42,7 @@ func (p *handler) process(c *sdk.ContinuationContext, platform parser.Parser, it
 	var cooldown time.Duration
 	defer func() { p.jobs.finish(key, cooldown) }()
 
+	// 2. 在独立目录中解析视频，下载和上传共用同一超时预算。
 	dir, err := os.MkdirTemp("", "alonabot-video-")
 	if err != nil {
 		return fail("无法准备视频文件。")
@@ -56,6 +60,7 @@ func (p *handler) process(c *sdk.ContinuationContext, platform parser.Parser, it
 		return fail(fetchFailure(ctx, err))
 	}
 
+	// 3. 将校验后的 MP4 上传到 Core，取得消息段可引用的媒体。
 	f, err := os.Open(file.Path)
 	if err != nil {
 		return fail("无法准备视频文件。")
@@ -69,6 +74,7 @@ func (p *handler) process(c *sdk.ContinuationContext, platform parser.Parser, it
 		return fail("无法将视频上传到 AlonaBot。")
 	}
 
+	// 4. 按发送方式构造消息，检查当前会话是否支持该格式。
 	deliverFile := cfg.String("delivery") == "file"
 	var segment message.Segment = message.VideoSegment{
 		Source: ref.Source(), Duration: file.Info.Duration,
@@ -83,6 +89,8 @@ func (p *handler) process(c *sdk.ContinuationContext, platform parser.Parser, it
 	if ctx.Err() != nil {
 		return fail("视频处理超时。")
 	}
+
+	// 5. 根据回执决定冷却时间。结果未知时避免重复投递，明确拒收时允许重试。
 	receipt, err := c.Send(segment)
 	switch videoStatus(receipt) {
 	case message.PartAccepted:
@@ -121,6 +129,7 @@ func segmentSupported(c *sdk.ContinuationContext, segment message.Segment) (mess
 	return message.SupportUnknown, nil
 }
 
+// options 取首条匹配模板的服务地址和令牌，后续同名配置不参与合并。
 func options(cfg config.Config, platform string) video.Options {
 	opts := video.Options{
 		Limits: video.Limits{
@@ -159,6 +168,7 @@ func fetchFailure(ctx context.Context, err error) string {
 	}
 }
 
+// videoStatus 按首个消息段判断视频是否送达，忽略附带说明的独立失败。
 func videoStatus(receipt *message.SendResult) message.PartStatus {
 	if receipt == nil {
 		return message.PartNotAttempted

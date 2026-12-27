@@ -1,14 +1,13 @@
-package plugin
+// Package settings 在 SDK 校验配置前迁移旧版插件设置。
+package settings
 
 import (
 	"context"
 	"encoding/json"
-	"fmt"
-
-	"github.com/AlonaBot/AlonaBot/sdk/config"
 )
 
-func migrateConfig(_ context.Context, raw json.RawMessage) (json.RawMessage, error) {
+// Migrate 删除旧群聊开关，按原顺序把平台条目追加到已有解析器模板之后。
+func Migrate(_ context.Context, raw json.RawMessage) (json.RawMessage, error) {
 	var doc map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		return nil, err
@@ -41,23 +40,4 @@ func migrateConfig(_ context.Context, raw json.RawMessage) (json.RawMessage, err
 		delete(doc, "platforms")
 	}
 	return json.Marshal(doc)
-}
-
-func (p *handler) checkParsers(cfg config.Config) error {
-	seen := make(map[string]bool)
-	for _, entry := range cfg.TemplateList("parsers") {
-		account := p.account(entry.Key())
-		if account == nil {
-			continue
-		}
-		raw := entry.String("credential")
-		if seen[entry.Key()] && raw != "" {
-			return fmt.Errorf("请只在第一条 %s 配置中填写客户端凭证", account.DisplayName())
-		}
-		seen[entry.Key()] = true
-		if err := account.ValidateCredential(raw); err != nil {
-			return err
-		}
-	}
-	return nil
 }

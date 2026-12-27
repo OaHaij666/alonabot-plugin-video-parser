@@ -1,4 +1,7 @@
-// Package video resolves and stages public videos for upload to AlonaBot.
+// Package video 下载并校验待上传的视频。
+//
+// [Download] 从候选格式中选择媒体，[DownloadMP4] 下载单个直链。
+// 两者通过 [Verify] 校验本地文件，调用方负责清理输出目录。
 package video
 
 import (
@@ -15,37 +18,48 @@ import (
 )
 
 var (
+	// ErrPlatformPending 表示已识别平台，但尚无下载策略。
 	ErrPlatformPending = errors.New("video parsing is not implemented for this platform")
-	ErrUnavailable     = errors.New("source did not provide a playable video")
-	ErrDuration        = errors.New("video exceeds the configured duration limit")
-	ErrFormat          = errors.New("video could not be verified as a playable MP4")
-	ErrHelper          = errors.New("yt-dlp or ffprobe is unavailable")
-	ErrBackend         = errors.New("configured video resolver failed")
+	// ErrUnavailable 表示来源未提供可用的视频。
+	ErrUnavailable = errors.New("source did not provide a playable video")
+	// ErrDuration 表示播放时长超过配置上限。
+	ErrDuration = errors.New("video exceeds the configured duration limit")
+	// ErrFormat 表示媒体或工具输出未通过格式校验。
+	ErrFormat = errors.New("video could not be verified as a playable MP4")
+	// ErrHelper 表示在 PATH 中找不到可执行的媒体工具。
+	ErrHelper = errors.New("yt-dlp or ffprobe is unavailable")
+	// ErrBackend 表示外部解析服务或网络配置不可用。
+	ErrBackend = errors.New("configured video resolver failed")
 )
 
+// Limits 指定文件字节数和播放时长的上限，两者都应为正值。
 type Limits struct {
 	Bytes    int64
 	Duration time.Duration
 }
 
+// Options 汇总当前请求的下载限制、网络设置和首条匹配的平台配置。
 type Options struct {
 	Limits       Limits
 	Proxy        string
 	DNSOverHTTPS string
 	Endpoint     string
-	Token        string
+	Token        string // 仅发送给外部解析服务的令牌。
 }
 
+// Info 保存已取得的视频信息，解析失败时可能只有来源网址。
 type Info struct {
 	Title, Author, URL string
 	Duration           time.Duration
 }
 
+// File 在下载成功时提供已校验的 MP4 路径，调用方应先检查错误再打开文件。
 type File struct {
 	Path string
 	Info Info
 }
 
+// DownloadMP4 将直链内容写到 dir，校验失败时尝试删除临时文件。
 func DownloadMP4(ctx context.Context, client *http.Client, info Info, rawURL string, headers http.Header, dir string, limits Limits) (File, error) {
 	file := File{Info: info}
 	if info.Duration > limits.Duration {

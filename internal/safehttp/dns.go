@@ -105,6 +105,7 @@ func lookupDNS(ctx context.Context, upstream *http.Client, endpoint *url.URL, ho
 
 type limitedBytes []byte
 
+// Write appends the entire chunk. The caller enforces the response size limit.
 func (b *limitedBytes) Write(p []byte) (int, error) {
 	*b = append(*b, p...)
 	return len(p), nil

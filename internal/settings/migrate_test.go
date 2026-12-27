@@ -1,17 +1,19 @@
-package plugin
+package settings
 
 import (
 	"bytes"
 	"encoding/json"
+	"os"
 	"testing"
 
 	"github.com/AlonaBot/AlonaBot/contracts/configschema"
+
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/link"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/parser"
 )
 
 func TestParserConfig(t *testing.T) {
-	raw, err := projectFiles.ReadFile("plugin_config_schema.json")
+	raw, err := os.ReadFile("../../plugin_config_schema.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -19,7 +21,7 @@ func TestParserConfig(t *testing.T) {
 	if len(problems) > 0 {
 		t.Fatal(problems)
 	}
-	migrated, err := migrateConfig(t.Context(), json.RawMessage(`{"auto_group":false,"delivery":"file","proxy":"fixture","platforms":[{"platform":"douyin","endpoint":"https://example.org","token":"test"},{"platform":"bilibili","token":"other"},{"platform":"douyin","token":"second"},{"platform":"bilibili","token":"backup"}]}`))
+	migrated, err := Migrate(t.Context(), json.RawMessage(`{"auto_group":false,"delivery":"file","proxy":"fixture","platforms":[{"platform":"douyin","endpoint":"https://example.org","token":"test"},{"platform":"bilibili","token":"other"},{"platform":"douyin","token":"second"},{"platform":"bilibili","token":"backup"}]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +48,7 @@ func TestParserConfig(t *testing.T) {
 		}
 		doc["parsers"] = []any{map[string]any{p.Name(): map[string]any{}}}
 		schema.Complete(doc)
-		if _, ok := p.(credentialParser); ok {
+		if _, ok := p.(parser.CredentialParser); ok {
 			fields := doc["parsers"].([]any)[0].(map[string]any)[p.Name()].(map[string]any)
 			if fields["credential"] != "" {
 				t.Errorf("%s 缺少凭证字段", p.Name())
@@ -55,16 +57,5 @@ func TestParserConfig(t *testing.T) {
 		if err := schema.Validate(doc); err != nil {
 			t.Errorf("%s: %v", p.Name(), err)
 		}
-	}
-	New()
-}
-
-func TestAccountSelection(t *testing.T) {
-	p := handler{factory: parser.NewFactory()}
-	if got := p.accountStatus(nil); got != "B 站：未填写。" {
-		t.Fatalf("可管理平台列表异常 %q", got)
-	}
-	if p.account("B 站") != p.account("bilibili") || p.account("抖音") != nil || p.account("youtube") != nil {
-		t.Fatal("平台别名或凭证能力匹配错误")
 	}
 }

@@ -111,6 +111,7 @@ type headerConn struct {
 	remaining int
 }
 
+// Read bounds reads while parsing the proxy response headers.
 func (c *headerConn) Read(p []byte) (int, error) {
 	if c.remaining == 0 {
 		return 0, errors.New("operator proxy headers exceeded limit")

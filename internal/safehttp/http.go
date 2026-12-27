@@ -14,6 +14,7 @@ import (
 	"time"
 )
 
+// ErrTooLarge reports that the response exceeded the caller’s byte limit.
 var ErrTooLarge = errors.New("response exceeds the configured size limit")
 
 var special = []netip.Prefix{
@@ -41,6 +42,7 @@ func publicIP(ip netip.Addr) bool {
 	return true
 }
 
+// CheckURL checks the URL and literal IP addresses. The transport must still validate DNS results at dial time.
 func CheckURL(u *url.URL) error {
 	if u == nil || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.Opaque != "" || u.Hostname() == "" {
 		return errors.New("invalid HTTP URL")
@@ -105,6 +107,7 @@ func dialPublic(ctx context.Context, network, address string, next dialFunc, res
 	return nil, errors.New("destination connection failed")
 }
 
+// New returns a direct client that checks resolved addresses before dialing.
 func New() *http.Client { return client(guardDial(directDial, systemLookup)) }
 
 func client(dial dialFunc) *http.Client {
@@ -126,6 +129,7 @@ func client(dial dialFunc) *http.Client {
 	}
 }
 
+// Get returns an HTTP 200 response. The caller must close its body and supply a client that enforces address checks.
 func Get(ctx context.Context, client *http.Client, u *url.URL, headers http.Header) (*http.Response, error) {
 	if err := CheckURL(u); err != nil {
 		return nil, err

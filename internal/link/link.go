@@ -8,6 +8,7 @@ import (
 	"strings"
 )
 
+// Link pairs a platform identifier with its normalized video or share URL.
 type Link struct {
 	Platform string
 	URL      *url.URL
@@ -83,6 +84,7 @@ var (
 
 func rx(pattern string) *regexp.Regexp { return regexp.MustCompile(pattern) }
 
+// IDs lists supported platforms in declaration order, including recognition-only entries.
 func IDs() []string {
 	ids := make([]string, 0, len(platforms))
 	for _, p := range platforms {
@@ -124,6 +126,7 @@ func find(text string, accept func(Link) bool) (Link, bool) {
 	return Link{}, false
 }
 
+// Parse matches a complete HTTP(S) URL and returns an HTTPS URL without its fragment.
 func Parse(raw string) (Link, bool) {
 	if len(raw) > 4096 {
 		return Link{}, false
@@ -222,6 +225,7 @@ func (l Link) SafeURL() string {
 	return u.String()
 }
 
+// Key builds a deduplication key without known tracking parameters. It requires a non-nil URL.
 func (l Link) Key() string {
 	u := *l.URL
 	q := u.Query()

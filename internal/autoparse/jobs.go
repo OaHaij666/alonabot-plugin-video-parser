@@ -1,4 +1,4 @@
-package plugin
+package autoparse
 
 import (
 	"sync"
@@ -21,13 +21,14 @@ const (
 	jobBusy
 )
 
-// 单独保存进行中的任务，避免清理冷却记录时误放行重复请求。
+// jobGate 分开记录在途任务和发送冷却时间，避免清理冷却记录时误放行重复请求。
 type jobGate struct {
 	mu     sync.Mutex
 	active map[jobKey]struct{}
 	recent map[jobKey]time.Time
 }
 
+// start 返回 jobStarted 时占用一个并发名额，调用方必须配对调用 finish。
 func (g *jobGate) start(key jobKey, maxConcurrent int, now time.Time) jobState {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -45,6 +46,7 @@ func (g *jobGate) start(key jobKey, maxConcurrent int, now time.Time) jobState {
 	return jobStarted
 }
 
+// finish 释放名额。正值窗口从任务结束时起算，零值允许立即重试。
 func (g *jobGate) finish(key jobKey, window time.Duration) {
 	g.mu.Lock()
 	defer g.mu.Unlock()

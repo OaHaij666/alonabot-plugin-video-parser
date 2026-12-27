@@ -14,7 +14,7 @@ import (
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/ytdlp"
 )
 
-// Each request owns its client, partial metadata and fallback errors.
+// access 在一次解析的各个阶段之间保留元数据和失败原因，避免并发请求互相覆盖。
 type access struct {
 	ctx                       context.Context
 	client                    *http.Client
@@ -25,10 +25,12 @@ type access struct {
 	resolverErr, extractorErr error
 }
 
+// terminal 判断当前结果能否结束这一轮尝试，包括成功、时长超限和文件过大。
 func terminal(err error) bool {
 	return err == nil || errors.Is(err, video.ErrDuration) || errors.Is(err, safehttp.ErrTooLarge)
 }
 
+// standard 依次尝试已配置的外部服务、指定的 yt-dlp 提取器和公开页面。
 func standard(names string) func(*access) (video.File, error) {
 	return func(a *access) (video.File, error) {
 		if file, err, done := a.external(); done {
@@ -78,6 +80,7 @@ func (a *access) zhihu() (video.File, error) {
 	return a.page(nil)
 }
 
+// external 的第三个返回值指示调用方是否应立即返回。允许继续时，服务错误留给页面解析失败时使用。
 func (a *access) external() (video.File, error, bool) {
 	if a.opts.Endpoint == "" {
 		return video.File{}, nil, false
@@ -127,6 +130,7 @@ func (a *access) downloadPage(r preview.Result, ref string) (video.File, error) 
 	return video.DownloadMP4(a.ctx, a.client, metadata(a.info, r), r.MediaURL, http.Header{"Referer": {ref}}, a.dir, a.opts.Limits)
 }
 
+// extractor 指定可用的 yt-dlp 提取器。first 在通用下载前执行，fallback 在提取或下载失败后尝试。
 type extractor struct {
 	names    string
 	first    func(context.Context, video.File, string, string, string, string, video.Limits) (video.File, error)
@@ -149,6 +153,7 @@ func (a *access) extract(strategy extractor) (video.File, error) {
 }
 
 func (a *access) extractPage(strategy extractor, page string) (video.File, error) {
+	// 1. 校验下载限制，准备外部工具所需的绝对路径。
 	file := video.File{Info: a.info}
 	limits := a.opts.Limits
 	if limits.Bytes <= 0 || limits.Duration <= 0 {
@@ -158,6 +163,8 @@ func (a *access) extractPage(strategy extractor, page string) (video.File, error
 	if err != nil {
 		return file, err
 	}
+
+	// 2. 从提取结果筛除直播和超时长视频，优先使用平台指定的下载方式。
 	meta, err := ytdlp.Extract(a.ctx, strategy.names, page, dir, a.opts.Proxy, a.opts.DNSOverHTTPS)
 	if err == nil {
 		file.Info.Title = video.CleanMetadata(meta.Title)
@@ -182,6 +189,8 @@ func (a *access) extractPage(strategy extractor, page string) (video.File, error
 		}
 		file, err = video.Download(a.ctx, a.client, file.Info, meta.Formats, dir, limits)
 	}
+
+	// 3. 按平台策略尝试备用接口。接口也找不到视频时保留原始错误。
 	if strategy.fallback == nil || err == nil || errors.Is(err, video.ErrDuration) || a.ctx.Err() != nil {
 		return file, err
 	}

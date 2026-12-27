@@ -16,6 +16,7 @@ import (
 
 const maxPage = 4 << 20
 
+// readPageWithHeaders 返回预览和最终页面的来源地址。缺少媒体链接时仍可保留标题和作者。
 func (a *access) readPageWithHeaders(ctx context.Context, page *url.URL, headers http.Header) (preview.Result, string, error) {
 	resp, err := safehttp.Get(ctx, a.client, page, headers)
 	if err != nil {
@@ -43,7 +44,7 @@ func metadata(info video.Info, r preview.Result) video.Info {
 	return info
 }
 
-// resolve calls an operator-configured HTTPS service and keeps its credentials at that origin.
+// resolve 只向配置的 HTTPS 服务发送令牌，禁止携带凭证跟随重定向。
 func (a *access) resolve(ctx context.Context, item link.Link, opts video.Options) (preview.Result, error) {
 	u, err := url.Parse(opts.Endpoint)
 	if err != nil || u.Scheme != "https" || safehttp.CheckURL(u) != nil {

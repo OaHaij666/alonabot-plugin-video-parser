@@ -17,8 +17,7 @@ import (
 
 type access struct{ client *http.Client }
 
-// yt-dlp returns header values as strings, while the HTTP client accepts a list
-// of values. Decode only the innocuous headers used by media CDNs.
+// Format 描述一个媒体候选项，可以是完整视频、单独的音视频轨或 HLS 播放列表。
 type Format struct {
 	URL        string      `json:"url"`
 	Protocol   string      `json:"protocol"`
@@ -32,6 +31,7 @@ type Format struct {
 	ApproxSize int64       `json:"filesize_approx"`
 }
 
+// UnmarshalJSON 将 yt-dlp 的单值请求头转换为 HTTP 头并过滤。解码失败时 f 可能已部分更新。
 func (f *Format) UnmarshalJSON(data []byte) error {
 	type plain Format
 	raw := struct {
@@ -84,8 +84,9 @@ func rankedFormats(input []Format) []Format {
 	return formats
 }
 
-// Download stages a verified MP4 from direct, split or HLS formats using a safehttp client.
+// Download 先尝试直链和分轨合并，再尝试 HLS。调用方提供 safehttp 客户端和独立的输出目录。
 func Download(ctx context.Context, client *http.Client, info Info, formats []Format, dir string, limits Limits) (File, error) {
+	// 1. 检查已知时长并对候选格式排序。
 	file := File{Info: info}
 	if info.Duration > limits.Duration {
 		return file, ErrDuration
@@ -101,6 +102,8 @@ func Download(ctx context.Context, client *http.Client, info Info, formats []For
 			lastErr = err
 		}
 	}
+
+	// 2. 按封装、编码和大小筛选候选，分别收集 HLS 和直链。
 	for _, format := range formats {
 		if (format.Protocol == "m3u8" || format.Protocol == "m3u8_native") && (format.VCodec == "" || avc(format.VCodec)) && (format.ACodec == "" || format.ACodec == "none" || aac(format.ACodec)) {
 			hls = append(hls, format)
@@ -131,6 +134,8 @@ func Download(ctx context.Context, client *http.Client, info Info, formats []For
 		}
 		direct = append(direct, format)
 	}
+
+	// 3. 在直链与 HLS 之间分配尝试次数，优先下载直链。
 	const attempts = 6
 	hlsBudget := min(len(hls), 3)
 	directBudget := min(len(direct), attempts-hlsBudget)
@@ -267,6 +272,7 @@ func (a *access) downloadTrack(ctx context.Context, format Format, dir string, l
 	return name, stat.Size(), nil
 }
 
+// CleanMetadata 将 ASCII 控制字符替换为空格，去掉首尾空白后最多保留 240 个字符。
 func CleanMetadata(raw string) string {
 	clean := strings.Map(func(r rune) rune {
 		if r < ' ' || r == '\u007f' {
