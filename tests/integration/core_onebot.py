@@ -14,6 +14,7 @@ import json
 import os
 from pathlib import Path
 import socket
+import sys
 import subprocess
 import tempfile
 import threading
@@ -63,7 +64,7 @@ def generate_extractor(directory, size):
     helper_dir = directory / "tools"
     helper_dir.mkdir()
     program = helper_dir / "yt-dlp"
-    program.write_text("#!/usr/bin/env python3\n" + f"""import json, sys
+    program.write_text(f"#!{sys.executable}\n" + f"""import json, sys
 items = {dict([(url + '?p=1', key) for key, url in VIDEOS.items()] + [(PHOTO_POST, 'photo')])!r}
 assert "--simulate" in sys.argv
 assert "--ignore-config" in sys.argv
@@ -140,7 +141,7 @@ class TestCore:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
         self.base = f"http://127.0.0.1:{port}"
-        config = {"listen": f"127.0.0.1:{port}", "base_url": self.base, "default_locale": "en-US"}
+        config = {"listen": f"127.0.0.1:{port}", "base_url": self.base, "default_locale": "zh-CN", "admins": [f"onebot11:{ACTOR}"]}
         (self.data / "core_config.json").write_text(json.dumps(config))
         self.env = {key: os.environ[key] for key in ("PATH", "LANG", "TZ") if key in os.environ}
         self.env.update({
@@ -179,9 +180,10 @@ class TestCore:
         })
         result = self.api(route + "/apply", "POST", {**base, "operation_id": str(uuid4())})
         assert result["state"] == "applied", result
-        platform_fields = self.api(route)["schema"]["platforms"]["items"]
-        assert set(platform_fields) == {"platform", "endpoint", "token"}
-        assert {"channels", "heybox"}.isdisjoint(platform_fields["platform"]["options"])
+        templates = self.api(route)["schema"]["parsers"]["templates"]
+        assert {"channels", "heybox"}.isdisjoint(templates)
+        assert templates["bilibili"]["items"]["credential"]["secret"]
+        assert all(template["items"]["token"]["secret"] for template in templates.values())
 
     @contextmanager
     def run(self):
@@ -208,7 +210,7 @@ class TestCore:
                 raise RuntimeError("Core exited during startup")
             if (self.data / "admin_token").exists():
                 try:
-                    await asyncio.to_thread(self.cli, "list")
+                    await asyncio.to_thread(self.cli, "plugin", "list")
                     return
                 except RuntimeError:
                     pass
@@ -258,8 +260,11 @@ async def exercise(core, proxy, fixture, counts):
                     status, retcode = "failed", 1200
                 await outbound.put(("video", status))
                 value = {} if status == "ok" else None
-            elif name in ("send_group_msg", "send_msg"):
-                assert int(params["group_id"]) == GROUP, params
+            elif name in ("send_private_msg", "send_group_msg", "send_msg"):
+                if "group_id" in params:
+                    assert int(params["group_id"]) == GROUP, params
+                else:
+                    assert int(params["user_id"]) == ACTOR, params
                 parts = params["message"]
                 assert isinstance(parts, list), parts
                 for part in parts:
@@ -282,13 +287,15 @@ async def exercise(core, proxy, fixture, counts):
         with core.run() as process:
             await core.wait_until_ready(process)
             for archive, component in ((core.args.adapter, ADAPTER), (core.args.plugin, PLUGIN)):
-                await asyncio.to_thread(core.cli, "install", archive, "--yes")
-                await asyncio.to_thread(core.cli, "enable", component, "--yes")
-            installed = await asyncio.to_thread(core.cli, "list")
+                await asyncio.to_thread(core.cli, "plugin", "install", archive, "--yes")
+                await asyncio.to_thread(core.cli, "plugin", "enable", component)
+            installed = await asyncio.to_thread(core.cli, "plugin", "list")
             components = {component["ID"]: component for component in installed}
-            assert components[ADAPTER]["Version"] == "0.5.0", components[ADAPTER]
+            assert components[ADAPTER]["State"] == "Activated", components[ADAPTER]
             assert components[PLUGIN]["State"] == "Activated", components[PLUGIN]
-            await asyncio.to_thread(core.configure, proxy, delivery="file" if file_delivery else "video", auto_group=True, dedup_seconds=0)
+            await asyncio.to_thread(core.configure, proxy, delivery="file" if file_delivery else "video", dedup_seconds=90,
+                                    parsers=[{"bilibili": {"credential": json.dumps({"access_token": "fixture"})}},
+                                             {"douyin": {}}, {"bilibili": {}}, {"douyin": {}}])
             ws_port = server.sockets[0].getsockname()[1]
             config = core.directory / "instance.json"
             settings = {"ws_url": f"ws://127.0.0.1:{ws_port}"}
@@ -334,65 +341,75 @@ async def exercise(core, proxy, fixture, counts):
                     await asyncio.sleep(0.05)
                 raise AssertionError(f"Expected at least {count} extractions")
 
-            await incoming(1, "/解析 " + VIDEOS["av1"])
+            await incoming(30, "/解析器登录 B站")
+            await text("请私聊")
+            await incoming(38, "/解析器退出 B站")
+            await text("请私聊")
+            await incoming(31, "/解析器登录", private=True)
+            await text("B 站", "已填写", "未验证")
+            await incoming(32, "/解析器登录 B站", private=True)
+            await text("游客解析", "扫码", "刷新")
+            await incoming(33, "/解析器退出 B站", private=True)
+            await text("已清除")
+            await incoming(34, "/关闭解析")
+            await text("关闭自动解析")
+            await asyncio.to_thread(core.cli, "plugin", "restart", PLUGIN)
+            await incoming(35, "/解析器登录", private=True)
+            await text("未填写")
+            await incoming(36, VIDEOS["av1"], mention=BOT)
+            await quiet()
+            await incoming(37, "/启用解析")
+            await text("启用自动解析")
+            await incoming(1, VIDEOS["av1"])
             await video("ok")
-            await text(FIXTURE_TITLE, FIXTURE_AUTHOR)
-            print("PASS command /解析, managed MP4 bytes, and caption", flush=True)
+            await quiet()
+            print("通过：默认自动解析，托管 MP4 字节一致", flush=True)
 
             await incoming(2, "https://weixin.qq.com/sph/Example123 " + VIDEOS["av2"], mention=BOT)
             await video("ok")
             await quiet()
             await incoming(12, VIDEOS["av2"], mention=BOT)
-            await video("ok")
+            await text("刚在这个会话里处理过")
             await quiet()
             print("PASS mention sends media only, skips placeholder, and suppresses repeat", flush=True)
 
             reject_video = True
             await incoming(3, VIDEOS["av3"])
             await video("failed")
-            await text("did not accept the video")
-            await incoming(13, "/parsevideo " + VIDEOS["av3"])
-            await video("failed")
-            await text("did not accept the video")
+            await text("聊天平台未接收该视频")
             reject_video = False
-            print("PASS failed definite video link reports once for both passive and command", flush=True)
+            await incoming(13, VIDEOS["av3"])
+            await video("ok")
+            print("通过：拒收后立即重发同一链接", flush=True)
 
             await incoming(4, VIDEOS["av4"])
-            await text("configured duration limit")
-            await incoming(14, "/parsevideo " + VIDEOS["av4"])
-            await text("configured duration limit")
+            await text("视频超出了设置的时长上限")
 
             await incoming(7, PHOTO_POST, private=True)
-            await extracted_at_least(5)
-            await quiet()
-            await incoming(17, PHOTO_POST, mention=BOT)
             await extracted_at_least(6)
             await quiet()
-            await incoming(27, "/parsevideo " + PHOTO_POST)
-            await text("No playable video")
+            await incoming(17, PHOTO_POST, mention=BOT)
+            await extracted_at_least(7)
+            await quiet()
             print("PASS image post is silent in private and mentioned group messages", flush=True)
 
             for message_id, url in enumerate((
                 "https://weixin.qq.com/sph/Example123",
                 "https://www.xiaoheihe.cn/app/bbs/link/123456",
             ), start=5):
-                await incoming(message_id, "/parsevideo " + url)
-                await text("Video parsing is not yet available for this platform.")
                 await incoming(message_id + 10, url, mention=BOT)
             await quiet()
 
-            await incoming(18, VIDEOS["av3"], mention=BOT)
-            await video("ok")
             await incoming(19, VIDEOS["av3"], actor=BOT)
             await incoming(20, VIDEOS["av3"], extra=({"type": "video", "data": {"file": "fixture.mp4"}},))
             await incoming(21, VIDEOS["av3"], mention=99999)
             await quiet()
             extracted = (core.directory / "extracted.txt").read_text().splitlines()
-            assert extracted == ["av1", "av2", "av2", "av3", "av3", "av4", "av4", "photo", "photo", "photo", "av3"], extracted
-            assert counts["downloads"] == 6 and counts["tunnels"] >= 1, counts
+            assert extracted == ["av1", "av2", "av3", "av3", "av4", "photo", "photo"], extracted
+            assert counts["downloads"] == 4 and counts["tunnels"] >= 1, counts
             print("PASS placeholders, media reposts, self messages and messages mentioning another account are quiet", flush=True)
             if file_delivery:
-                assert len(staged_files) == 6 and not any(path.exists() for path in staged_files)
+                assert len(staged_files) == 4 and not any(path.exists() for path in staged_files)
                 print("PASS MP4 file delivery, file permissions and cleanup", flush=True)
             await ws.close()
 
@@ -408,8 +425,6 @@ def main():
     for name in ("core", "adapter", "plugin", "tools_dir"):
         setattr(args, name, getattr(args, name).resolve(strict=True))
     assert ipaddress.ip_address(FIXTURE_IP).is_global
-    version = subprocess.check_output([args.core, "--version"], text=True, timeout=5)
-    assert version.splitlines()[0].split()[2] == "0.6.0", version
     with tempfile.TemporaryDirectory(prefix="alona-video-e2e-") as directory:
         directory = Path(directory)
         fixture = generate_fixture(directory, args.tools_dir / "ffmpeg")

@@ -1,10 +1,11 @@
-package bot
+package plugin
 
 import (
 	"strings"
 	"testing"
 	"time"
 
+	native "github.com/AlonaBot/AlonaBot/contracts/message"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 )
 
@@ -12,19 +13,19 @@ func TestQQShareLink(t *testing.T) {
 	outer := struct {
 		Data string `json:"data"`
 	}{Data: `{"data":"{\"meta\":{\"detail_1\":{\"qqdocurl\":\"https://b23.tv/demo123?token=private\"}}}"}`}
-	card := message.Extension("onebot11", "onebot11.json", 1, outer)
+	card := native.Extension("onebot11", "onebot11.json", 1, outer)
 	item, ok := messageLink(message.Chain{message.Mention("bot"), card})
 	if !ok || item.Platform != "bilibili" || item.SafeURL() != "https://b23.tv/demo123" {
 		t.Fatalf("messageLink = %#v, %t", item, ok)
 	}
 	for _, invalid := range []message.Segment{
-		message.Extension("other", "onebot11.json", 1, outer),
-		message.Extension("onebot11", "onebot11.json", 2, outer),
-		message.Extension("onebot11", "onebot11.json", 1, map[string]string{"desc": "https://b23.tv/demo123"}),
-		message.Extension("onebot11", "onebot11.json", 1, map[string]string{"url": "https://b23.tv/demo123", "desc": strings.Repeat("x", maxShareJSON)}),
+		native.Extension("other", "onebot11.json", 1, outer),
+		native.Extension("onebot11", "onebot11.json", 2, outer),
+		native.Extension("onebot11", "onebot11.json", 1, map[string]string{"desc": "https://b23.tv/demo123"}),
+		native.Extension("onebot11", "onebot11.json", 1, map[string]string{"url": "https://b23.tv/demo123", "desc": strings.Repeat("x", maxShareJSON)}),
 	} {
-		if _, ok := cardLink(message.Chain{invalid}); ok {
-			t.Error("cardLink accepted an unsupported envelope")
+		if _, ok := messageLink(message.Chain{invalid}); ok {
+			t.Error("messageLink accepted an unsupported envelope")
 		}
 	}
 }

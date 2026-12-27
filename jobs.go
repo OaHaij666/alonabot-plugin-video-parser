@@ -1,4 +1,4 @@
-package bot
+package plugin
 
 import (
 	"sync"
@@ -21,7 +21,7 @@ const (
 	jobBusy
 )
 
-// In-flight jobs and the recent result cache are separate so eviction cannot admit a duplicate in flight.
+// 单独保存进行中的任务，避免清理冷却记录时误放行重复请求。
 type jobGate struct {
 	mu     sync.Mutex
 	active map[jobKey]struct{}

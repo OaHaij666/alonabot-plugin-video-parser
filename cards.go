@@ -1,4 +1,4 @@
-package bot
+package plugin
 
 import (
 	"encoding/json"
@@ -28,7 +28,7 @@ func messageLink(chain message.Chain) (link.Link, bool) {
 				return item, true
 			}
 		case message.ExtensionSegment:
-			if item, ok := shareLink(segment, true); ok {
+			if item, ok := shareLink(segment); ok {
 				return item, true
 			}
 		}
@@ -36,27 +36,16 @@ func messageLink(chain message.Chain) (link.Link, bool) {
 	return link.Link{}, false
 }
 
-func cardLink(chain message.Chain) (link.Link, bool) {
-	for _, segment := range chain {
-		if ext, ok := segment.(message.ExtensionSegment); ok {
-			if item, ok := shareLink(ext, false); ok {
-				return item, true
-			}
-		}
-	}
-	return link.Link{}, false
-}
-
-func shareLink(ext message.ExtensionSegment, resolvableOnly bool) (link.Link, bool) {
+func shareLink(ext message.ExtensionSegment) (link.Link, bool) {
 	if ext.AdapterID != "onebot11" || ext.Version != 1 || len(ext.PayloadJSON) > maxShareJSON ||
 		(ext.Name != "onebot11.json" && ext.Name != "onebot11.share") {
 		return link.Link{}, false
 	}
-	return linkInShareJSON(json.RawMessage(ext.PayloadJSON), 0, resolvableOnly)
+	return linkInShareJSON(json.RawMessage(ext.PayloadJSON), 0)
 }
 
-// Decode escaped JSON envelopes and inspect URL fields in a consistent order.
-func linkInShareJSON(raw json.RawMessage, depth int, resolvableOnly bool) (link.Link, bool) {
+// 按固定顺序检查卡片字段，兼容内层 JSON 被转义的消息。
+func linkInShareJSON(raw json.RawMessage, depth int) (link.Link, bool) {
 	if depth >= 10 {
 		return link.Link{}, false
 	}
@@ -65,13 +54,13 @@ func linkInShareJSON(raw json.RawMessage, depth int, resolvableOnly bool) (link.
 		for _, key := range []string{"jumpUrl", "jump_url", "qqdocurl", "shortUrl", "short_url", "url", "webUrl", "web_url", "link", "pcUrl", "pc_url"} {
 			var candidate string
 			if json.Unmarshal(object[key], &candidate) == nil {
-				if item, ok := link.Parse(strings.TrimSpace(candidate)); ok && (!resolvableOnly || item.CanResolve()) {
+				if item, ok := link.Parse(strings.TrimSpace(candidate)); ok && item.CanResolve() {
 					return item, true
 				}
 			}
 		}
 		for _, key := range []string{"meta", "detail_1", "news", "video", "detail", "share", "content", "data"} {
-			if item, ok := linkInShareJSON(object[key], depth+1, resolvableOnly); ok {
+			if item, ok := linkInShareJSON(object[key], depth+1); ok {
 				return item, true
 			}
 		}
@@ -79,7 +68,7 @@ func linkInShareJSON(raw json.RawMessage, depth int, resolvableOnly bool) (link.
 	}
 	var text string
 	if json.Unmarshal(raw, &text) == nil && strings.HasPrefix(strings.TrimSpace(text), "{") {
-		return linkInShareJSON(json.RawMessage(text), depth+1, resolvableOnly)
+		return linkInShareJSON(json.RawMessage(text), depth+1)
 	}
 	return link.Link{}, false
 }

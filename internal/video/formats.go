@@ -1,0 +1,279 @@
+package video
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"os"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/safehttp"
+)
+
+type access struct{ client *http.Client }
+
+// yt-dlp returns header values as strings, while the HTTP client accepts a list
+// of values. Decode only the innocuous headers used by media CDNs.
+type Format struct {
+	URL        string      `json:"url"`
+	Protocol   string      `json:"protocol"`
+	Ext        string      `json:"ext"`
+	VCodec     string      `json:"vcodec"`
+	ACodec     string      `json:"acodec"`
+	Headers    http.Header `json:"-"`
+	Height     int         `json:"height"`
+	Bitrate    float64     `json:"tbr"`
+	Size       int64       `json:"filesize"`
+	ApproxSize int64       `json:"filesize_approx"`
+}
+
+func (f *Format) UnmarshalJSON(data []byte) error {
+	type plain Format
+	raw := struct {
+		*plain
+		Headers map[string]string `json:"http_headers"`
+	}{plain: (*plain)(f)}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	f.Headers = make(http.Header)
+	for key, value := range raw.Headers {
+		f.Headers.Set(key, value)
+	}
+	f.Headers = extractorHeaders(f.Headers)
+	return nil
+}
+
+func extractorHeaders(headers http.Header) http.Header {
+	clean := make(http.Header)
+	for _, key := range []string{"User-Agent", "Referer", "Origin", "Accept"} {
+		value := headers.Get(key)
+		if value == "" || len(value) > 1024 || strings.ContainsAny(value, "\r\n\x00") {
+			continue
+		}
+		if key == "Referer" || key == "Origin" {
+			u, err := url.Parse(value)
+			if err != nil || safehttp.CheckURL(u) != nil {
+				continue
+			}
+			value = u.Scheme + "://" + u.Host + "/"
+			if key == "Origin" {
+				value = strings.TrimSuffix(value, "/")
+			}
+		}
+		clean.Set(key, value)
+	}
+	return clean
+}
+
+func rankedFormats(input []Format) []Format {
+	formats := append([]Format(nil), input...)
+	// Preserve yt-dlp's ordering for otherwise equivalent formats.
+	sort.SliceStable(formats, func(i, j int) bool {
+		left, right := formats[i], formats[j]
+		if left.Height != right.Height {
+			return left.Height > right.Height
+		}
+		return left.Bitrate > right.Bitrate
+	})
+	return formats
+}
+
+// Download stages a verified MP4 from direct, split or HLS formats using a safehttp client.
+func Download(ctx context.Context, client *http.Client, info Info, formats []Format, dir string, limits Limits) (File, error) {
+	file := File{Info: info}
+	if info.Duration > limits.Duration {
+		return file, ErrDuration
+	}
+	a := access{client: client}
+	formats = rankedFormats(formats)
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	var direct, hls []Format
+	var lastErr error
+	remember := func(err error) {
+		if lastErr == nil || errors.Is(err, safehttp.ErrTooLarge) || !errors.Is(lastErr, safehttp.ErrTooLarge) {
+			lastErr = err
+		}
+	}
+	for _, format := range formats {
+		if (format.Protocol == "m3u8" || format.Protocol == "m3u8_native") && (format.VCodec == "" || avc(format.VCodec)) && (format.ACodec == "" || format.ACodec == "none" || aac(format.ACodec)) {
+			hls = append(hls, format)
+		}
+	}
+	for _, format := range formats {
+		if ctx.Err() != nil {
+			return file, ctx.Err()
+		}
+		if !format.direct() || format.Ext != "mp4" || !avc(format.VCodec) && format.VCodec != "" {
+			continue
+		}
+		split := format.ACodec == "none"
+		if !split && !aac(format.ACodec) && format.ACodec != "" {
+			continue
+		}
+		if format.Size > limits.Bytes {
+			remember(safehttp.ErrTooLarge)
+			continue
+		}
+		if split && bestAudio(formats, limits.Bytes-format.Size) == nil {
+			// Some posts, including silent Instagram Reels, provide no audio format.
+			// Keep their video when the source exposes no audio at all.
+			if hasAudio(formats) {
+				continue
+			}
+			format.ACodec = ""
+		}
+		direct = append(direct, format)
+	}
+	const attempts = 6
+	hlsBudget := min(len(hls), 3)
+	directBudget := min(len(direct), attempts-hlsBudget)
+	hlsBudget = min(len(hls), attempts-directBudget)
+	for _, format := range limitCandidates(direct, directBudget) {
+		if ctx.Err() != nil {
+			return file, ctx.Err()
+		}
+		candidate, err := a.tryDirect(ctx, file, format, formats, dir, limits)
+		if err == nil || errors.Is(err, ErrDuration) || errors.Is(err, ErrHelper) {
+			return candidate, err
+		}
+		remember(err)
+	}
+	for _, format := range limitCandidates(hls, hlsBudget) {
+		if ctx.Err() != nil {
+			return file, ctx.Err()
+		}
+		candidate, err := a.downloadHLS(ctx, file, format, dir, limits)
+		if err == nil || errors.Is(err, ErrDuration) || errors.Is(err, ErrHelper) {
+			return candidate, err
+		}
+		remember(err)
+	}
+	if ctx.Err() != nil {
+		return file, ctx.Err()
+	}
+	if lastErr != nil {
+		return file, lastErr
+	}
+	return file, ErrUnavailable
+}
+
+// Always retain the smallest variant when the full quality ladder exceeds the attempt budget.
+func limitCandidates(formats []Format, count int) []Format {
+	if count == 0 {
+		return nil
+	}
+	if len(formats) <= count {
+		return formats
+	}
+	out := append([]Format(nil), formats[:count-1]...)
+	return append(out, formats[len(formats)-1])
+}
+
+func (f Format) direct() bool {
+	return (f.Protocol == "http" || f.Protocol == "https") && strings.HasPrefix(f.URL, f.Protocol+"://")
+}
+
+func avc(codec string) bool {
+	return strings.HasPrefix(codec, "avc1") || strings.HasPrefix(codec, "avc3") || codec == "h264"
+}
+func aac(codec string) bool { return strings.HasPrefix(codec, "mp4a.40.") || codec == "aac" }
+
+func hasAudio(formats []Format) bool {
+	for _, format := range formats {
+		if format.ACodec != "" && format.ACodec != "none" {
+			return true
+		}
+	}
+	return false
+}
+
+func bestAudio(formats []Format, limit int64) *Format {
+	var best *Format
+	for i := range formats {
+		f := &formats[i]
+		if f.direct() && (f.Ext == "m4a" || f.Ext == "mp4") && f.VCodec == "none" && aac(f.ACodec) && f.Size <= limit && (best == nil || f.Bitrate > best.Bitrate) {
+			best = f
+		}
+	}
+	return best
+}
+
+func (a *access) tryDirect(ctx context.Context, file File, format Format, formats []Format, dir string, limits Limits) (File, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	path, size, err := a.downloadTrack(ctx, format, dir, limits.Bytes)
+	if err != nil {
+		return file, err
+	}
+	defer func() {
+		if file.Path != path {
+			_ = os.Remove(path)
+		}
+	}()
+	if format.ACodec != "none" {
+		file, err = Verify(ctx, file, path, limits)
+		return file, err
+	}
+	audio := bestAudio(formats, limits.Bytes-size)
+	if audio == nil {
+		return file, safehttp.ErrTooLarge
+	}
+	audioPath, _, err := a.downloadTrack(ctx, *audio, dir, limits.Bytes-size)
+	if err != nil {
+		return file, err
+	}
+	defer os.Remove(audioPath)
+	return mergeMP4(ctx, file, dir, path, audioPath, limits)
+}
+
+func (a *access) downloadTrack(ctx context.Context, format Format, dir string, limit int64) (string, int64, error) {
+	if limit <= 0 || format.Size > limit {
+		return "", 0, safehttp.ErrTooLarge
+	}
+	u, err := url.Parse(format.URL)
+	if err != nil || safehttp.CheckURL(u) != nil {
+		return "", 0, ErrUnavailable
+	}
+	resp, err := safehttp.Get(ctx, a.client, u, extractorHeaders(format.Headers))
+	if err != nil {
+		return "", 0, err
+	}
+	defer resp.Body.Close()
+	if resp.ContentLength > limit {
+		return "", 0, safehttp.ErrTooLarge
+	}
+	out, err := os.CreateTemp(dir, "track-*.mp4")
+	if err != nil {
+		return "", 0, err
+	}
+	name := out.Name()
+	copyErr := safehttp.Copy(out, resp.Body, limit)
+	stat, statErr := out.Stat()
+	if err := errors.Join(copyErr, statErr, out.Close()); err != nil {
+		_ = os.Remove(name)
+		return "", 0, err
+	}
+	if !mp4Header(name) {
+		_ = os.Remove(name)
+		return "", 0, fmt.Errorf("video track is not MP4: %w", ErrFormat)
+	}
+	return name, stat.Size(), nil
+}
+
+func CleanMetadata(raw string) string {
+	clean := strings.Map(func(r rune) rune {
+		if r < ' ' || r == '\u007f' {
+			return ' '
+		}
+		return r
+	}, raw)
+	runes := []rune(strings.TrimSpace(clean))
+	return string(runes[:min(len(runes), 240)])
+}

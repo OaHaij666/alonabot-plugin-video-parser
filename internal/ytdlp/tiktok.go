@@ -1,4 +1,4 @@
-package video
+package ytdlp
 
 import (
 	"context"
@@ -7,22 +7,25 @@ import (
 	"strconv"
 
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/safehttp"
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/video"
 )
 
-// tiktokMP4 keeps the page and media requests in the same yt-dlp session.
+const TikTok = "TikTok,vm.tiktok"
+
+// TikTokMP4 keeps the page and media requests in the same yt-dlp session.
 // Only a progressive HTTPS MP4 can be written to the bounded output file.
-func (a *access) tiktokMP4(ctx context.Context, file File, page, dir string, limits Limits) (File, error) {
+func TikTokMP4(ctx context.Context, file video.File, page, dir, operatorProxy, dnsOverHTTPS string, limits video.Limits) (video.File, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	proxy, err := safehttp.Proxy(ctx, a.operatorProxy, a.dnsOverHTTPS)
+	proxy, err := safehttp.Proxy(ctx, operatorProxy, dnsOverHTTPS)
 	if err != nil {
-		return file, ErrBackend
+		return file, video.ErrBackend
 	}
 	args := []string{
 		"--ignore-config", "--no-plugin-dirs", "--no-remote-components", "--no-js-runtimes", "--no-cache-dir",
 		"--no-playlist", "--playlist-items", "1", "--no-progress", "--no-warnings", "--downloader", "native",
 		"--socket-timeout", "12", "--retries", "0", "--extractor-retries", "0", "--proxy", proxy,
-		"--use-extractors", exactExtractorNames("tiktok"),
+		"--use-extractors", exactExtractorNames(TikTok),
 		"--format", "best[protocol=https][ext=mp4][vcodec^=h264][acodec^=aac]/best[protocol=https][ext=mp4][vcodec^=avc][acodec^=mp4a]",
 		"--max-filesize", strconv.FormatInt(limits.Bytes, 10), "--output", "-",
 	}
@@ -36,7 +39,7 @@ func (a *access) tiktokMP4(ctx context.Context, file File, page, dir string, lim
 		}
 	}()
 	writer := &limitedVideoOutput{dst: out, remaining: limits.Bytes, stop: cancel}
-	err = runHelper(ctx, dir, "yt-dlp", writer, append(args, "--", page)...)
+	err = video.RunHelper(ctx, dir, "yt-dlp", writer, append(args, "--", page)...)
 	closeErr := out.Close()
 	if writer.overflow {
 		return file, safehttp.ErrTooLarge
@@ -47,7 +50,7 @@ func (a *access) tiktokMP4(ctx context.Context, file File, page, dir string, lim
 	if closeErr != nil {
 		return file, closeErr
 	}
-	file, err = verify(ctx, file, out.Name(), limits)
+	file, err = video.Verify(ctx, file, out.Name(), limits)
 	return file, err
 }
 

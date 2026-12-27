@@ -18,7 +18,7 @@ import (
 
 // downloadHLS handles clear, complete MPEG-TS VOD playlists. Each segment goes
 // through the same address and byte limits as a progressive download.
-func (a *access) downloadHLS(ctx context.Context, file File, format extractorFormat, dir string, limits Limits) (File, error) {
+func (a *access) downloadHLS(ctx context.Context, file File, format Format, dir string, limits Limits) (File, error) {
 	u, err := url.Parse(format.URL)
 	if err != nil {
 		return file, ErrUnavailable
@@ -67,10 +67,10 @@ func (a *access) downloadHLS(ctx context.Context, file File, format extractorFor
 	if err := out.Close(); err != nil {
 		return file, err
 	}
-	if err := runHelper(ctx, dir, "ffmpeg", nil, "-nostdin", "-v", "error", "-max_alloc", "67108864", "-y", "-protocol_whitelist", "file", "-f", "mpegts", "-i", filepath.Base(staged.Name()), "-map", "0:v:0", "-map", "0:a:0?", "-map_metadata", "-1", "-map_chapters", "-1", "-c", "copy", "-fs", strconv.FormatInt(limits.Bytes+1, 10), "-movflags", "+faststart", filepath.Base(out.Name())); err != nil {
+	if err := RunHelper(ctx, dir, "ffmpeg", nil, "-nostdin", "-v", "error", "-max_alloc", "67108864", "-y", "-protocol_whitelist", "file", "-f", "mpegts", "-i", filepath.Base(staged.Name()), "-map", "0:v:0", "-map", "0:a:0?", "-map_metadata", "-1", "-map_chapters", "-1", "-c", "copy", "-fs", strconv.FormatInt(limits.Bytes+1, 10), "-movflags", "+faststart", filepath.Base(out.Name())); err != nil {
 		return file, errors.Join(ErrFormat, err)
 	}
-	file, err = verify(ctx, file, out.Name(), limits)
+	file, err = Verify(ctx, file, out.Name(), limits)
 	return file, err
 }
 

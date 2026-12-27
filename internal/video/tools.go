@@ -16,9 +16,9 @@ import (
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/safehttp"
 )
 
-// runHelper gives an installed tool a private working directory and no ambient
+// RunHelper gives an installed tool a private working directory and no ambient
 // proxy, authentication, plugin, or Python configuration.
-func runHelper(ctx context.Context, dir, name string, output io.Writer, args ...string) error {
+func RunHelper(ctx context.Context, dir, name string, output io.Writer, args ...string) error {
 	binary, err := exec.LookPath(name)
 	if err != nil {
 		return ErrHelper
@@ -53,11 +53,11 @@ func runHelper(ctx context.Context, dir, name string, output io.Writer, args ...
 	return nil
 }
 
-func helperJSON(ctx context.Context, dir, name string, limit int, result any, args ...string) error {
+func HelperJSON(ctx context.Context, dir, name string, limit int, result any, args ...string) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	out := &boundedOutput{max: limit, stop: cancel}
-	if err := runHelper(ctx, dir, name, out, args...); err != nil {
+	if err := RunHelper(ctx, dir, name, out, args...); err != nil {
 		if out.tooLarge {
 			return ErrFormat
 		}
@@ -88,7 +88,7 @@ func mp4Input() []string {
 	return []string{"-protocol_whitelist", "file", "-f", "mp4", "-enable_drefs", "0", "-use_absolute_path", "0"}
 }
 
-func verify(ctx context.Context, file File, path string, limits Limits) (File, error) {
+func Verify(ctx context.Context, file File, path string, limits Limits) (File, error) {
 	stat, err := os.Lstat(path)
 	if err != nil || !stat.Mode().IsRegular() || stat.Size() <= 0 {
 		return file, ErrFormat
@@ -125,7 +125,7 @@ func verify(ctx context.Context, file File, path string, limits Limits) (File, e
 	}
 	args := append([]string{"-v", "error", "-max_alloc", "67108864"}, mp4Input()...)
 	args = append(args, "-show_entries", "format=duration:format_tags=major_brand:stream=codec_name,codec_type,width,height,duration:stream_disposition=attached_pic", "-of", "json", "-i", absolute)
-	if err := helperJSON(probeCtx, filepath.Dir(absolute), "ffprobe", 64<<10, &probe, args...); err != nil {
+	if err := HelperJSON(probeCtx, filepath.Dir(absolute), "ffprobe", 64<<10, &probe, args...); err != nil {
 		if ctx.Err() != nil {
 			return file, ctx.Err()
 		}
@@ -191,9 +191,9 @@ func mergeMP4(ctx context.Context, file File, dir, videoPath, audioPath string, 
 		args = append(args, "-i", track)
 	}
 	args = append(args, "-map", "0:v:0", "-map", "1:a:0", "-map_metadata", "-1", "-map_chapters", "-1", "-c", "copy", "-movflags", "+faststart", "-fs", strconv.FormatInt(limits.Bytes, 10), "-f", "mp4", name)
-	if err := runHelper(ctx, dir, "ffmpeg", nil, args...); err != nil {
+	if err := RunHelper(ctx, dir, "ffmpeg", nil, args...); err != nil {
 		return file, err
 	}
-	file, err = verify(ctx, file, name, limits)
+	file, err = Verify(ctx, file, name, limits)
 	return file, err
 }

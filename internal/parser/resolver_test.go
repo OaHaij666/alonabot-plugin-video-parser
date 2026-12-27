@@ -1,7 +1,8 @@
-package video
+package parser
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/link"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/safehttp"
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/video"
 )
 
 func TestFetchRejectsRecognitionOnlyPlatforms(t *testing.T) {
@@ -23,10 +25,14 @@ func TestFetchRejectsRecognitionOnlyPlatforms(t *testing.T) {
 		if !ok {
 			t.Fatalf("link recognition failed for %s", raw)
 		}
-		file, err := New().Fetch(t.Context(), item, t.TempDir(), Options{
+		parser, err := NewFactory().GetByName(item.Platform)
+		if err != nil {
+			t.Fatal(err)
+		}
+		file, err := parser.Parse(t.Context(), item, t.TempDir(), video.Options{
 			Proxy: "invalid proxy URL", Endpoint: "https://resolver.example.org/video",
 		})
-		if !errors.Is(err, ErrPlatformPending) || file != (File{}) {
+		if !errors.Is(err, video.ErrPlatformPending) || file != (video.File{}) {
 			t.Fatalf("%s: got %+v, %v", item.Platform, file, err)
 		}
 	}
@@ -40,7 +46,7 @@ func TestFetchFromAuthorizedResolver(t *testing.T) {
 	}
 	dir := t.TempDir()
 	original := filepath.Join(dir, "fixture.mp4")
-	if err := runHelper(t.Context(), dir, "ffmpeg", nil, "-nostdin", "-v", "error", "-f", "lavfi", "-i", "color=red:s=32x32:r=24:d=1", "-c:v", "libx264", original); err != nil {
+	if err := video.RunHelper(t.Context(), dir, "ffmpeg", nil, "-nostdin", "-v", "error", "-f", "lavfi", "-i", "color=red:s=32x32:r=24:d=1", "-c:v", "libx264", original); err != nil {
 		t.Fatal(err)
 	}
 	media, err := os.ReadFile(original)
@@ -79,11 +85,17 @@ func TestFetchFromAuthorizedResolver(t *testing.T) {
 				if oversized {
 					limit--
 				}
-				file, err := a.fetch(t.Context(), item, Info{URL: item.SafeURL()}, t.TempDir(), Options{
+				a.ctx, a.item, a.info, a.dir = t.Context(), item, video.Info{URL: item.SafeURL()}, t.TempDir()
+				a.opts = video.Options{
 					Endpoint: "https://resolver.example.org/video",
 					Token:    "test-secret",
-					Limits:   Limits{Bytes: limit, Duration: 2 * time.Second},
-				})
+					Limits:   video.Limits{Bytes: limit, Duration: 2 * time.Second},
+				}
+				platform, err := NewFactory().GetByName(item.Platform)
+				if err != nil {
+					t.Fatal(err)
+				}
+				file, err := platform.(*platformParser).parse(&a)
 				if calls != 2 || file.Info.Title != "Resolver fixture" {
 					t.Fatalf("resolver flow made %d requests, returned %+v", calls, file)
 				}
@@ -131,7 +143,7 @@ func TestAuthorizedResolver(t *testing.T) {
 					}
 					return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"title":"Example","author":"Author","video_url":"https://cdn.example.org/movie.mp4","duration_seconds":7}`))}, nil
 				})}
-				result, err := (&access{client: client}).resolve(t.Context(), item, Options{Endpoint: destination, Token: "test-secret"})
+				result, err := (&access{client: client}).resolve(t.Context(), item, video.Options{Endpoint: destination, Token: "test-secret"})
 				if redirect {
 					if err == nil {
 						t.Fatal("unexpected resolver redirect success")
@@ -143,5 +155,17 @@ func TestAuthorizedResolver(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestExtractorBilibiliPage(t *testing.T) {
+	l, ok := link.Parse("https://www.bilibili.com/video/BV1GJ411x7h7?p=2&spm_id_from=123")
+	if !ok {
+		t.Fatal("could not recognize test video link")
+	}
+	a := access{}
+	got, err := a.extractorURL(context.Background(), l)
+	if want := "https://www.bilibili.com/video/BV1GJ411x7h7?p=2"; err != nil || got.String() != want {
+		t.Fatalf("extractorURL() = %q, %v; want %q", got, err, want)
 	}
 }

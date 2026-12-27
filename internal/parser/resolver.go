@@ -1,0 +1,88 @@
+package parser
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/url"
+	"time"
+
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/link"
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/preview"
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/safehttp"
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/video"
+)
+
+const maxPage = 4 << 20
+
+func (a *access) readPageWithHeaders(ctx context.Context, page *url.URL, headers http.Header) (preview.Result, string, error) {
+	resp, err := safehttp.Get(ctx, a.client, page, headers)
+	if err != nil {
+		return preview.Result{}, "", err
+	}
+	defer resp.Body.Close()
+	var buf bytes.Buffer
+	if err := safehttp.Copy(&buf, resp.Body, maxPage); err != nil {
+		return preview.Result{}, "", err
+	}
+	r, err := preview.Extract(buf.Bytes(), resp.Request.URL)
+	return r, resp.Request.URL.Scheme + "://" + resp.Request.URL.Host + "/", err
+}
+
+func metadata(info video.Info, r preview.Result) video.Info {
+	if info.Title == "" {
+		info.Title = r.Title
+	}
+	if info.Author == "" {
+		info.Author = r.Author
+	}
+	if info.Duration == 0 {
+		info.Duration = r.Duration
+	}
+	return info
+}
+
+// resolve calls an operator-configured HTTPS service and keeps its credentials at that origin.
+func (a *access) resolve(ctx context.Context, item link.Link, opts video.Options) (preview.Result, error) {
+	u, err := url.Parse(opts.Endpoint)
+	if err != nil || u.Scheme != "https" || safehttp.CheckURL(u) != nil {
+		return preview.Result{}, video.ErrBackend
+	}
+	body, err := json.Marshal(map[string]string{"platform": item.Platform, "url": item.URL.String()})
+	if err != nil {
+		return preview.Result{}, video.ErrBackend
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u.String(), bytes.NewReader(body))
+	if err != nil {
+		return preview.Result{}, video.ErrBackend
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if opts.Token != "" {
+		req.Header.Set("Authorization", "Bearer "+opts.Token)
+	}
+	client := *a.client
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	resp, err := client.Do(req)
+	if err != nil {
+		return preview.Result{}, video.ErrBackend
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return preview.Result{}, video.ErrBackend
+	}
+	var buf bytes.Buffer
+	if err := safehttp.Copy(&buf, resp.Body, 64<<10); err != nil {
+		return preview.Result{}, video.ErrBackend
+	}
+	var result struct {
+		Title    string `json:"title"`
+		Author   string `json:"author"`
+		MediaURL string `json:"video_url"`
+		Seconds  int64  `json:"duration_seconds"`
+	}
+	if err := json.Unmarshal(buf.Bytes(), &result); err != nil || result.MediaURL == "" || result.Seconds < 0 || result.Seconds > 86400 {
+		return preview.Result{}, video.ErrBackend
+	}
+	return preview.Result{Title: result.Title, Author: result.Author, MediaURL: result.MediaURL, Duration: time.Duration(result.Seconds) * time.Second}, nil
+}

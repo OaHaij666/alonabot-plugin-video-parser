@@ -1,8 +1,9 @@
-package video
+package parser
 
 import (
 	"bytes"
 	"context"
+	"errors"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
@@ -12,6 +13,7 @@ import (
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/link"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/preview"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/safehttp"
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/video"
 	"golang.org/x/net/publicsuffix"
 )
 
@@ -48,7 +50,7 @@ func (a *access) douyinPreview(ctx context.Context, item link.Link) (preview.Res
 		id = u.Query().Get("modal_id")
 	}
 	if id == "" || len(id) > 20 || strings.Trim(id, "0123456789") != "" {
-		return preview.Result{}, ErrUnavailable
+		return preview.Result{}, video.ErrUnavailable
 	}
 	page := &url.URL{Scheme: "https", Host: "www.iesdouyin.com", Path: "/share/video/" + id + "/"}
 	var result preview.Result
@@ -75,4 +77,20 @@ func (a *access) douyinPreview(ctx context.Context, item link.Link) (preview.Res
 		}
 	}
 	return result, preview.ErrNoVideo
+}
+
+func (a *access) douyin() (video.File, error) {
+	if file, err, done := a.external(); done {
+		return file, err
+	}
+	r, err := a.douyinPreview(a.ctx, a.item)
+	a.info = metadata(a.info, r)
+	if err == nil {
+		headers := http.Header{"Referer": {"https://www.iesdouyin.com/"}, "User-Agent": {douyinMobileAgent}}
+		file, err := video.DownloadMP4(a.ctx, a.client, a.info, r.MediaURL, headers, a.dir, a.opts.Limits)
+		if terminal(err) || errors.Is(err, video.ErrHelper) {
+			return file, err
+		}
+	}
+	return a.extractThenPage(extractor{names: "Douyin"})
 }

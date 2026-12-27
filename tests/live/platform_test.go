@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/link"
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/parser"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/video"
 )
 
@@ -16,8 +16,8 @@ func TestPublicFixture(t *testing.T) {
 	if raw == "" {
 		t.Skip("set VIDEO_TEST_PUBLIC_URL to run the public fixture test")
 	}
-	item, ok := link.Parse(raw)
-	if !ok {
+	platform, item, err := parser.NewFactory().GetByURL(raw)
+	if err != nil {
 		t.Fatal("invalid fixture URL")
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 75*time.Second)
@@ -30,7 +30,7 @@ func TestPublicFixture(t *testing.T) {
 			t.Fatal("VIDEO_TEST_MAX_MIB must be between 1 and 200")
 		}
 	}
-	file, err := video.New().Fetch(ctx, item, t.TempDir(), video.Options{
+	file, err := platform.Parse(ctx, item, t.TempDir(), video.Options{
 		Limits:       video.Limits{Bytes: maxMiB << 20, Duration: 10 * time.Minute},
 		Proxy:        os.Getenv("VIDEO_TEST_PROXY"),
 		DNSOverHTTPS: os.Getenv("VIDEO_TEST_DOH"),
