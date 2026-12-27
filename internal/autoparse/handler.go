@@ -61,7 +61,7 @@ func (p *handler) detect(c *sdk.MessageContext, payload *message.CreatedPayload)
 			return nil
 		}
 	}
-	item, ok := messageLink(payload.Chain)
+	item, ok := p.messageLink(payload.Chain)
 	if !ok {
 		return nil
 	}
@@ -83,11 +83,7 @@ func (p *handler) detect(c *sdk.MessageContext, payload *message.CreatedPayload)
 	}
 
 	// 3. 将选定的解析器和链接交给后台任务，释放消息回调。
-	platform, err := p.factory.GetByName(item.Platform)
-	if err != nil {
-		return err
-	}
-	err = c.Continue(func(next *sdk.ContinuationContext) error { return p.process(next, platform, item) })
+	err = c.Continue(func(next *sdk.ContinuationContext) error { return p.process(next, item) })
 	if errcode.Of(err) == errcode.ResourceExhausted {
 		return nil
 	}

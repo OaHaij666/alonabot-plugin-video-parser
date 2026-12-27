@@ -1,4 +1,4 @@
-package parser
+package resolve
 
 import (
 	"bytes"
@@ -14,24 +14,26 @@ import (
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/video"
 )
 
-const maxPage = 4 << 20
+// MaxPage 限制解析器读入内存的页面字节数。
+const MaxPage = 4 << 20
 
-// readPageWithHeaders 返回预览和最终页面的来源地址。缺少媒体链接时仍可保留标题和作者。
-func (a *access) readPageWithHeaders(ctx context.Context, page *url.URL, headers http.Header) (preview.Result, string, error) {
-	resp, err := safehttp.Get(ctx, a.client, page, headers)
+// ReadPageWithHeaders 返回预览和最终页面的来源地址。缺少媒体链接时仍可保留标题和作者。
+func (a *Request) ReadPageWithHeaders(ctx context.Context, page *url.URL, headers http.Header) (preview.Result, string, error) {
+	resp, err := safehttp.Get(ctx, a.Client, page, headers)
 	if err != nil {
 		return preview.Result{}, "", err
 	}
 	defer resp.Body.Close()
 	var buf bytes.Buffer
-	if err := safehttp.Copy(&buf, resp.Body, maxPage); err != nil {
+	if err := safehttp.Copy(&buf, resp.Body, MaxPage); err != nil {
 		return preview.Result{}, "", err
 	}
 	r, err := preview.Extract(buf.Bytes(), resp.Request.URL)
 	return r, resp.Request.URL.Scheme + "://" + resp.Request.URL.Host + "/", err
 }
 
-func metadata(info video.Info, r preview.Result) video.Info {
+// Metadata 只使用预览结果填充缺少的标题、作者和时长。
+func Metadata(info video.Info, r preview.Result) video.Info {
 	if info.Title == "" {
 		info.Title = r.Title
 	}
@@ -45,7 +47,7 @@ func metadata(info video.Info, r preview.Result) video.Info {
 }
 
 // resolve 只向配置的 HTTPS 服务发送令牌，禁止携带凭证跟随重定向。
-func (a *access) resolve(ctx context.Context, item link.Link, opts video.Options) (preview.Result, error) {
+func (a *Request) resolve(ctx context.Context, item link.Link, opts video.Options) (preview.Result, error) {
 	u, err := url.Parse(opts.Endpoint)
 	if err != nil || u.Scheme != "https" || safehttp.CheckURL(u) != nil {
 		return preview.Result{}, video.ErrBackend
@@ -62,7 +64,7 @@ func (a *access) resolve(ctx context.Context, item link.Link, opts video.Options
 	if opts.Token != "" {
 		req.Header.Set("Authorization", "Bearer "+opts.Token)
 	}
-	client := *a.client
+	client := *a.Client
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	resp, err := client.Do(req)
 	if err != nil {

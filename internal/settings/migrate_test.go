@@ -8,7 +8,6 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/contracts/configschema"
 
-	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/link"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/parser"
 )
 
@@ -43,7 +42,7 @@ func TestParserConfig(t *testing.T) {
 		t.Fatalf("解析器迁移异常 %s", rows)
 	}
 	for _, p := range parser.NewFactory().Parsers() {
-		if !(link.Link{Platform: p.Name()}).CanResolve() {
+		if !p.CanResolve() {
 			continue
 		}
 		doc["parsers"] = []any{map[string]any{p.Name(): map[string]any{}}}

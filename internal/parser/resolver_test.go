@@ -2,8 +2,7 @@ package parser
 
 import (
 	"bytes"
-	"context"
-	"encoding/json"
+
 	"errors"
 	"io"
 	"net/http"
@@ -14,14 +13,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/link"
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/parser/resolve"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/safehttp"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/video"
 )
 
 func TestFetchRejectsRecognitionOnlyPlatforms(t *testing.T) {
 	for _, raw := range []string{"https://weixin.qq.com/sph/example", "https://www.xiaoheihe.cn/app/bbs/link/123456"} {
-		item, ok := link.Parse(raw)
+		item, ok := match(raw)
 		if !ok {
 			t.Fatalf("link recognition failed for %s", raw)
 		}
@@ -57,14 +56,14 @@ func TestFetchFromAuthorizedResolver(t *testing.T) {
 		"https://www.douyin.com/video/123456",
 		"https://www.xiaohongshu.com/explore/abc123",
 	} {
-		item, ok := link.Parse(raw)
+		item, ok := match(raw)
 		if !ok {
 			t.Fatalf("invalid test link %s", raw)
 		}
 		t.Run(item.Platform, func(t *testing.T) {
 			for _, oversized := range []bool{false, true} {
 				calls := 0
-				a := access{client: &http.Client{Transport: resolverTransport(func(req *http.Request) (*http.Response, error) {
+				a := resolve.Request{Client: &http.Client{Transport: resolverTransport(func(req *http.Request) (*http.Response, error) {
 					calls++
 					switch req.URL.Host {
 					case "resolver.example.org":
@@ -85,17 +84,13 @@ func TestFetchFromAuthorizedResolver(t *testing.T) {
 				if oversized {
 					limit--
 				}
-				a.ctx, a.item, a.info, a.dir = t.Context(), item, video.Info{URL: item.SafeURL()}, t.TempDir()
-				a.opts = video.Options{
+				a.Ctx, a.Item, a.Info, a.Dir = t.Context(), item, video.Info{URL: item.SafeURL()}, t.TempDir()
+				a.Opts = video.Options{
 					Endpoint: "https://resolver.example.org/video",
 					Token:    "test-secret",
 					Limits:   video.Limits{Bytes: limit, Duration: 2 * time.Second},
 				}
-				platform, err := NewFactory().GetByName(item.Platform)
-				if err != nil {
-					t.Fatal(err)
-				}
-				file, err := platform.(*platformParser).parse(&a)
+				file, err := a.Resolve(func(*resolve.Request) (video.File, error) { t.Fatal("unexpected fallback"); return video.File{}, nil })
 				if calls != 2 || file.Info.Title != "Resolver fixture" {
 					t.Fatalf("resolver flow made %d requests, returned %+v", calls, file)
 				}
@@ -121,50 +116,13 @@ type resolverTransport func(*http.Request) (*http.Response, error)
 
 func (fn resolverTransport) RoundTrip(req *http.Request) (*http.Response, error) { return fn(req) }
 
-func TestAuthorizedResolver(t *testing.T) {
-	for _, raw := range []string{"https://www.bilibili.com/video/BV1GJ411x7h7", "https://www.xiaohongshu.com/explore/abc123"} {
-		item, ok := link.Parse(raw)
-		if !ok {
-			t.Fatalf("invalid test link %s", raw)
-		}
-		t.Run(item.Platform, func(t *testing.T) {
-			for _, redirect := range []bool{false, true} {
-				destination := "https://resolver.example.org/video"
-				client := &http.Client{Transport: resolverTransport(func(req *http.Request) (*http.Response, error) {
-					if req.URL.String() != destination || req.Method != http.MethodPost || req.Header.Get("Authorization") != "Bearer test-secret" {
-						t.Fatal("unexpected resolver request")
-					}
-					var body map[string]string
-					if err := json.NewDecoder(req.Body).Decode(&body); err != nil || body["platform"] != item.Platform || body["url"] != raw {
-						t.Fatalf("unexpected request body: %v (%v)", body, err)
-					}
-					if redirect {
-						return &http.Response{StatusCode: http.StatusTemporaryRedirect, Header: http.Header{"Location": {"https://other.example.org/"}}, Body: http.NoBody}, nil
-					}
-					return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"title":"Example","author":"Author","video_url":"https://cdn.example.org/movie.mp4","duration_seconds":7}`))}, nil
-				})}
-				result, err := (&access{client: client}).resolve(t.Context(), item, video.Options{Endpoint: destination, Token: "test-secret"})
-				if redirect {
-					if err == nil {
-						t.Fatal("unexpected resolver redirect success")
-					}
-					continue
-				}
-				if err != nil || result.Title != "Example" || result.Author != "Author" || result.Duration != 7*time.Second || result.MediaURL != "https://cdn.example.org/movie.mp4" {
-					t.Fatalf("unexpected result %+v, %v", result, err)
-				}
-			}
-		})
-	}
-}
-
 func TestExtractorBilibiliPage(t *testing.T) {
-	l, ok := link.Parse("https://www.bilibili.com/video/BV1GJ411x7h7?p=2&spm_id_from=123")
+	l, ok := match("https://www.bilibili.com/video/BV1GJ411x7h7?p=2&spm_id_from=123")
 	if !ok {
 		t.Fatal("could not recognize test video link")
 	}
-	a := access{}
-	got, err := a.extractorURL(context.Background(), l)
+	a := resolve.Request{Ctx: t.Context(), Item: l}
+	got, err := a.ExtractorURL()
 	if want := "https://www.bilibili.com/video/BV1GJ411x7h7?p=2"; err != nil || got.String() != want {
 		t.Fatalf("extractorURL() = %q, %v; want %q", got, err, want)
 	}

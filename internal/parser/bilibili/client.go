@@ -24,11 +24,11 @@ func Download(ctx context.Context, client *http.Client, file video.File, canonic
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	api := &http.Client{Transport: client.Transport, Timeout: client.Timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	item, ok := link.Parse(canonicalURL)
-	if !ok || item.Platform != "bilibili" || item.URL.Host != "www.bilibili.com" {
+	u, ok := link.URL(canonicalURL)
+	if !ok || u.Host != "www.bilibili.com" || !biliVideo.MatchString(u.Path) {
 		return file, errors.New("bilibili: invalid video URL")
 	}
-	id := strings.TrimSuffix(item.URL.Path[len("/video/"):], "/")
+	id := strings.TrimSuffix(u.Path[len("/video/"):], "/")
 	q := url.Values{}
 	if strings.EqualFold(id[:2], "bv") {
 		q.Set("bvid", "BV"+id[2:])
@@ -36,7 +36,7 @@ func Download(ctx context.Context, client *http.Client, file video.File, canonic
 		q.Set("aid", id[2:])
 	}
 	page := 1
-	if v := item.URL.Query(); v.Has("p") {
+	if v := u.Query(); v.Has("p") {
 		var err error
 		page, err = strconv.Atoi(v.Get("p"))
 		if err != nil || page < 1 {

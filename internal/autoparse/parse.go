@@ -12,14 +12,13 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/media"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 
-	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/link"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/parser"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/safehttp"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/video"
 )
 
 // process 在任务目录中下载并回发视频，返回时释放并发名额并清理临时文件。
-func (p *handler) process(c *sdk.ContinuationContext, platform parser.Parser, item link.Link) error {
+func (p *handler) process(c *sdk.ContinuationContext, item parser.Match) error {
 	// 图文混排链接可能只有图片，仅明确的视频链接需要失败提示。
 	fail := func(text string) error {
 		if c.Err() != nil || !item.DefiniteVideo() {
@@ -55,7 +54,7 @@ func (p *handler) process(c *sdk.ContinuationContext, platform parser.Parser, it
 
 	ctx, cancel := context.WithTimeout(c, time.Duration(cfg.Int("timeout_seconds"))*time.Second)
 	defer cancel()
-	file, err := platform.Parse(ctx, item, dir, options(cfg, item.Platform))
+	file, err := item.Parser.Parse(ctx, item.Link, dir, options(cfg, item.Platform))
 	if err != nil {
 		return fail(fetchFailure(ctx, err))
 	}
