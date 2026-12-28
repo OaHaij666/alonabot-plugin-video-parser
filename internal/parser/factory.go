@@ -99,6 +99,16 @@ func (f *Factory) GetByName(name string) (Parser, error) {
 	return nil, errors.New("unknown video platform")
 }
 
+// GetCredentialParser 按名称或别名查找平台，未知平台和未实现凭证接口的平台均返回 nil。
+func (f *Factory) GetCredentialParser(name string) CredentialParser {
+	platform, err := f.GetByName(name)
+	if err != nil {
+		return nil
+	}
+	account, _ := platform.(CredentialParser)
+	return account
+}
+
 // GetByURL 返回完整网址对应的解析器和规范化链接。仅识别的平台在解析时返回 [video.ErrPlatformPending]。
 func (f *Factory) GetByURL(rawURL string) (Parser, link.Link, error) {
 	u, ok := link.URL(rawURL)

@@ -11,15 +11,8 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/media"
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/exception"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/video"
-)
-
-const (
-	// Timeout 提示下载或投递超时。
-	Timeout = "视频处理超时。"
-	// PrepareFailed 提示临时目录或文件无法访问。
-	PrepareFailed = "无法准备视频文件。"
-	unconfirmed   = "未能确认视频是否已发出。"
 )
 
 // Send 上传并发送一个视频。返回值表示是否进入冷却及需要展示的失败提示。
@@ -27,25 +20,25 @@ func Send(ctx context.Context, c *sdk.ContinuationContext, file video.File, asFi
 	// 1. 将校验后的 MP4 上传到 Core，取得消息段可引用的媒体。
 	f, err := os.Open(file.Path)
 	if err != nil {
-		return false, PrepareFailed
+		return false, exception.PrepareFailed
 	}
 	defer f.Close()
 	ref, err := media.Upload(ctx, f, video.MIME)
 	if err != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return false, Timeout
+			return false, exception.Timeout
 		}
-		return false, "无法将视频上传到 AlonaBot。"
+		return false, exception.UploadFailed
 	}
 
 	// 2. 发送前检查当前会话是否支持目标格式。
 	segment := mediaSegment(ref, file.Info.Duration, asFile)
 	status, err := segmentSupported(c, segment)
 	if err != nil || status == message.SupportUnsupported {
-		return false, "当前会话无法发送视频。"
+		return false, exception.SendUnsupported
 	}
 	if ctx.Err() != nil {
-		return false, Timeout
+		return false, exception.Timeout
 	}
 
 	// 3. 根据回执决定冷却时间。结果未知时避免重复投递，明确拒收时允许重试。
@@ -54,12 +47,12 @@ func Send(ctx context.Context, c *sdk.ContinuationContext, file video.File, asFi
 	case message.PartAccepted:
 		return true, ""
 	case message.PartUnknown:
-		return true, unconfirmed
+		return true, exception.Unconfirmed
 	}
 	if err == nil && receipt == nil {
-		return true, unconfirmed
+		return true, exception.Unconfirmed
 	}
-	return false, "聊天平台未接收该视频。"
+	return false, exception.Rejected
 }
 
 // segmentSupported 使用 SDK 的格式名和版本匹配会话能力，缺少声明时允许尝试发送。

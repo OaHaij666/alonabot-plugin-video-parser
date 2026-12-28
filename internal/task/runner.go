@@ -12,6 +12,7 @@ import (
 
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/config"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/delivery"
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/exception"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/parser"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/video"
 )
@@ -64,9 +65,9 @@ func (p *Runner) process(c *sdk.ContinuationContext, job request) error {
 	result := p.jobs.start(key, job.maxConcurrent, time.Now())
 	if result != jobStarted {
 		if result == jobDuplicate {
-			return fail("该视频正在处理，或刚在这个会话里处理过。")
+			return fail(exception.Duplicate)
 		}
-		return fail("视频处理任务已满，请稍后重试。")
+		return fail(exception.Busy)
 	}
 	var cooldown time.Duration
 	defer func() { p.jobs.finish(key, cooldown) }()
@@ -74,7 +75,7 @@ func (p *Runner) process(c *sdk.ContinuationContext, job request) error {
 	// 2. 在独立目录中解析视频，下载和上传共用同一超时预算。
 	dir, err := os.MkdirTemp("", tempPrefix)
 	if err != nil {
-		return fail(delivery.PrepareFailed)
+		return fail(exception.PrepareFailed)
 	}
 	defer func() {
 		if err := os.RemoveAll(dir); err != nil {
@@ -86,7 +87,7 @@ func (p *Runner) process(c *sdk.ContinuationContext, job request) error {
 	defer cancel()
 	file, err := item.Parser.Parse(ctx, item.Link, dir, job.options)
 	if err != nil {
-		return fail(fetchFailure(ctx, err))
+		return fail(exception.Fetch(ctx, err))
 	}
 
 	// 3. 只对送达或结果未知的任务保留冷却记录。
