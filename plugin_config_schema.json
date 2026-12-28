@@ -71,11 +71,38 @@
       "step": 1
     }
   },
-  "proxy": {
-    "type": "string",
-    "description": "可信出站代理 URL",
-    "hint": "选填。请使用管理员管理的代理。",
-    "secret": true
+  "networks": {
+    "type": "template_list",
+    "description": "网络模板",
+    "hint": "先保存模板，再到解析器设置中选择。未指定的平台直连并使用系统 DNS。",
+    "reload": "hot",
+    "default": [],
+    "templates": {
+      "route": {
+        "name": "网络策略",
+        "items": {
+          "name": {
+            "type": "string",
+            "description": "模板名称",
+            "hint": "名称须唯一，不能使用 direct 或“直连（系统 DNS）”。改名或删除前请先解除引用。"
+          },
+          "proxy": {
+            "type": "string",
+            "description": "可信 HTTP / HTTPS 代理 URL",
+            "hint": "留空直连。代理需支持 CONNECT。",
+            "secret": true
+          },
+          "dns": {
+            "type": "string",
+            "description": "DNS 解析方式",
+            "hint": "加密 DNS 通过本模板的出口访问 TCP 853，向所选服务发送查询，失败不回退。",
+            "options": ["system", "google", "cloudflare"],
+            "labels": ["系统 DNS", "Google Public DNS（TLS）", "Cloudflare（TLS）"],
+            "default": "system"
+          }
+        }
+      }
+    }
   },
   "parsers": {
     "type": "template_list",
@@ -93,6 +120,12 @@
             "description": "客户端凭证",
             "hint": "仅在首条 B 站配置中粘贴包含 access_token 的用户客户端令牌 JSON。当前使用游客解析。"
           },
+          "route": {
+            "type": "string",
+            "description": "网络策略",
+            "options_from": {"source": "alonabot-plugin-video-parser/routes"},
+            "default": "direct"
+          },
           "endpoint": {
             "type": "string",
             "description": "授权的 HTTPS 解析服务地址",
@@ -109,6 +142,12 @@
       "acfun": {
         "name": "AcFun",
         "items": {
+          "route": {
+            "type": "string",
+            "description": "网络策略",
+            "options_from": {"source": "alonabot-plugin-video-parser/routes"},
+            "default": "direct"
+          },
           "endpoint": {
             "type": "string",
             "description": "授权的 HTTPS 解析服务地址",
@@ -125,6 +164,12 @@
       "douyin": {
         "name": "抖音",
         "items": {
+          "route": {
+            "type": "string",
+            "description": "网络策略",
+            "options_from": {"source": "alonabot-plugin-video-parser/routes"},
+            "default": "direct"
+          },
           "endpoint": {
             "type": "string",
             "description": "授权的 HTTPS 解析服务地址",
@@ -141,6 +186,12 @@
       "kuaishou": {
         "name": "快手",
         "items": {
+          "route": {
+            "type": "string",
+            "description": "网络策略",
+            "options_from": {"source": "alonabot-plugin-video-parser/routes"},
+            "default": "direct"
+          },
           "endpoint": {
             "type": "string",
             "description": "授权的 HTTPS 解析服务地址",
@@ -157,6 +208,12 @@
       "qzone": {
         "name": "QQ 空间",
         "items": {
+          "route": {
+            "type": "string",
+            "description": "网络策略",
+            "options_from": {"source": "alonabot-plugin-video-parser/routes"},
+            "default": "direct"
+          },
           "endpoint": {
             "type": "string",
             "description": "授权的 HTTPS 解析服务地址",
@@ -173,6 +230,12 @@
       "weibo": {
         "name": "微博",
         "items": {
+          "route": {
+            "type": "string",
+            "description": "网络策略",
+            "options_from": {"source": "alonabot-plugin-video-parser/routes"},
+            "default": "direct"
+          },
           "endpoint": {
             "type": "string",
             "description": "授权的 HTTPS 解析服务地址",
@@ -189,6 +252,12 @@
       "xhs": {
         "name": "小红书",
         "items": {
+          "route": {
+            "type": "string",
+            "description": "网络策略",
+            "options_from": {"source": "alonabot-plugin-video-parser/routes"},
+            "default": "direct"
+          },
           "endpoint": {
             "type": "string",
             "description": "授权的 HTTPS 解析服务地址",
@@ -205,6 +274,12 @@
       "zhihu": {
         "name": "知乎",
         "items": {
+          "route": {
+            "type": "string",
+            "description": "网络策略",
+            "options_from": {"source": "alonabot-plugin-video-parser/routes"},
+            "default": "direct"
+          },
           "endpoint": {
             "type": "string",
             "description": "授权的 HTTPS 解析服务地址",
@@ -221,6 +296,12 @@
       "tiktok": {
         "name": "TikTok",
         "items": {
+          "route": {
+            "type": "string",
+            "description": "网络策略",
+            "options_from": {"source": "alonabot-plugin-video-parser/routes"},
+            "default": "direct"
+          },
           "endpoint": {
             "type": "string",
             "description": "授权的 HTTPS 解析服务地址",
@@ -237,6 +318,12 @@
       "youtube": {
         "name": "YouTube",
         "items": {
+          "route": {
+            "type": "string",
+            "description": "网络策略",
+            "options_from": {"source": "alonabot-plugin-video-parser/routes"},
+            "default": "direct"
+          },
           "endpoint": {
             "type": "string",
             "description": "授权的 HTTPS 解析服务地址",
@@ -253,6 +340,12 @@
       "instagram": {
         "name": "Instagram",
         "items": {
+          "route": {
+            "type": "string",
+            "description": "网络策略",
+            "options_from": {"source": "alonabot-plugin-video-parser/routes"},
+            "default": "direct"
+          },
           "endpoint": {
             "type": "string",
             "description": "授权的 HTTPS 解析服务地址",
@@ -269,6 +362,12 @@
       "twitter": {
         "name": "X / Twitter",
         "items": {
+          "route": {
+            "type": "string",
+            "description": "网络策略",
+            "options_from": {"source": "alonabot-plugin-video-parser/routes"},
+            "default": "direct"
+          },
           "endpoint": {
             "type": "string",
             "description": "授权的 HTTPS 解析服务地址",

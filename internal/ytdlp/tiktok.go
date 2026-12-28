@@ -8,6 +8,7 @@ import (
 	"strconv"
 
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/bytelimit"
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/network"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/video"
 )
 
@@ -16,10 +17,10 @@ const TikTok = "TikTok,vm.tiktok"
 
 // TikTokMP4 在同一个 yt-dlp 会话中读取页面并下载视频。
 // 只选择通过 HTTPS 提供的音视频合一的 MP4，写入时限制文件大小。
-func TikTokMP4(ctx context.Context, file video.File, page, dir, operatorProxy string, limits video.Limits) (video.File, error) {
+func TikTokMP4(ctx context.Context, file video.File, page, dir string, options network.Options, limits video.Limits) (video.File, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	proxy, err := startProxy(ctx, operatorProxy)
+	proxy, err := startProxy(ctx, options)
 	if err != nil {
 		return file, fmt.Errorf("%w: %w", video.ErrBackend, err)
 	}

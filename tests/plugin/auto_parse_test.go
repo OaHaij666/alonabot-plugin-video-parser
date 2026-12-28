@@ -17,7 +17,7 @@ func TestAutoParseRespectsSessionAndMessageFilters(t *testing.T) {
 	member := plugintest.User{ID: "member"}
 	group := plugintest.Group("room")
 	p := plugin.New()
-	h := plugintest.New(t).Plugin(p).Admin(admin.ID).Config(p, `{"proxy":"invalid"}`).Start()
+	h := plugintest.New(t).Plugin(p).Admin(admin.ID).Config(p, `{"networks":[{"route":{"name":"offline","proxy":"invalid"}}],"parsers":[{"bilibili":{"route":"offline"}}]}`).Start()
 	h.Text(group, member, url).RequireReply(t, failure)
 	h.Text(group, admin, "/关闭解析").RequireReply(t, "已在当前会话关闭自动解析。")
 	requireQuiet(t, h.Text(group, member, url))
@@ -33,7 +33,7 @@ func TestAutoParseRespectsSessionAndMessageFilters(t *testing.T) {
 func TestSessionCanEnableAutoParseWhenGloballyDisabled(t *testing.T) {
 	p := plugin.New()
 	admin := plugintest.User{ID: "owner"}
-	h := plugintest.New(t).Plugin(p).Admin(admin.ID).Config(p, `{"auto_parse":false,"proxy":"invalid"}`).Start()
+	h := plugintest.New(t).Plugin(p).Admin(admin.ID).Config(p, `{"auto_parse":false,"networks":[{"route":{"name":"offline","proxy":"invalid"}}],"parsers":[{"bilibili":{"route":"offline"}}]}`).Start()
 	group := plugintest.Group("room")
 	requireQuiet(t, h.Text(group, admin, "av1"))
 	h.Text(group, admin, "/启用解析").RequireReply(t, "已在当前会话启用自动解析。")

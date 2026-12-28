@@ -44,7 +44,7 @@ func TestBilibiliRoutes(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("PATH", t.TempDir()) // 用空目录模拟未安装 yt-dlp，避免发起外部请求。
-			client, err := network.NewClient("")
+			client, err := network.NewClient(network.Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -105,7 +105,7 @@ func TestBilibiliPageFallback(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			p, item := biliLink(t, tc.raw)
 
-			client, err := network.NewClient("")
+			client, err := network.NewClient(network.Options{})
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -91,7 +91,7 @@ func Run(ctx context.Context, name string, item link.Link, dir string, opts vide
 		return video.File{}, video.ErrUnavailable
 	}
 	info := video.Info{URL: item.SafeURL()}
-	client, err := network.NewClient(opts.Proxy)
+	client, err := network.NewClient(opts.Network)
 	if err != nil {
 		return video.File{Info: info}, fmt.Errorf("%w: %w", video.ErrBackend, err)
 	}

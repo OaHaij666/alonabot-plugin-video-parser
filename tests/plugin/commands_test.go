@@ -11,8 +11,8 @@ import (
 )
 
 func TestAdminPermissionsAndCredentialRemoval(t *testing.T) {
-	const fixture = `{"parsers":[
-  {"douyin":{"endpoint":"https://example.org","token":"first"}},
+	const fixture = `{"networks":[{"route":{"name":"海外","dns":"cloudflare","proxy":"http://user:fixture@localhost:7890"}}],"parsers":[
+  {"douyin":{"route":"海外","endpoint":"https://example.org","token":"first"}},
   {"bilibili":{"credential":"{\"access_token\":\"fixture\"}"}},
   {"douyin":{"endpoint":"https://example.net","token":"second"}}
  ]}`
@@ -55,7 +55,64 @@ func TestAdminPermissionsAndCredentialRemoval(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if opts.Network.DNS != "cloudflare" || opts.Network.Proxy != "http://user:fixture@localhost:7890" {
+		t.Fatal("退出改变了平台的网络策略或代理凭证")
+	}
 	if opts.Endpoint != "https://example.org" || opts.Token != "first" {
 		t.Fatal("退出影响了其他解析器的服务配置")
+	}
+}
+
+func TestPlatformNetworkSnapshot(t *testing.T) {
+	const fixture = `{"networks":[
+      {"route":{"name":"a","dns":"google","proxy":"http://localhost:7890"}},
+      {"route":{"name":"b","dns":"cloudflare"}}],
+      "parsers":[{"youtube":{"route":"a"}},{"twitter":{"route":"b"}}]}`
+	p := plugin.New()
+	plugintest.New(t).Plugin(p).Config(p, fixture).Start()
+	var cfg config.Config
+	if err := p.Config().Bind(&cfg); err != nil {
+		t.Fatal(err)
+	}
+	first, err := cfg.Options("youtube")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for platform, dns := range map[string]string{"twitter": "cloudflare", "weibo": "system"} {
+		opts, err := cfg.Options(platform)
+		if err != nil || opts.Network.Proxy != "" || opts.Network.DNS != dns {
+			t.Fatalf("%s 意外使用其他平台的网络策略: %v", platform, err)
+		}
+	}
+	cfg.Networks[0], err = cfg.Networks[0].WithString("dns", "system")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.UpdateConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Config().Bind(&cfg); err != nil {
+		t.Fatal(err)
+	}
+	next, err := cfg.Options("youtube")
+	if err != nil || first.Network.DNS != "google" || next.Network.DNS != "system" || first.Network.Proxy != "http://localhost:7890" || next.Network.Proxy != first.Network.Proxy {
+		t.Fatal("任务未固定提交时的网络策略")
+	}
+	cfg.Networks = cfg.Networks[1:]
+	if _, err := cfg.Options("youtube"); err == nil {
+		t.Fatal("失效引用不得回退直连")
+	}
+	original := cfg.Networks[0]
+	cfg.Networks[0], err = original.WithString("name", "直连（系统 DNS）")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cfg.Options("weibo"); err == nil {
+		t.Fatal("自定义模板不得与内置直连显示同名")
+	}
+	cfg.Networks[0] = original
+	cfg.Networks = append(cfg.Networks, cfg.Networks[0])
+	if _, err := cfg.Options("twitter"); err == nil {
+		t.Fatal("应拒绝重复模板名")
 	}
 }

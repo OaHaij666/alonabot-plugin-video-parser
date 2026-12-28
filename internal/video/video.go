@@ -49,7 +49,7 @@ type Limits struct {
 // Options 汇总当前请求的下载限制、网络设置和首条匹配的平台配置。
 type Options struct {
 	Limits   Limits
-	Proxy    string
+	Network  network.Options
 	Endpoint string
 	Token    string // 仅发送给外部解析服务的令牌。
 }
