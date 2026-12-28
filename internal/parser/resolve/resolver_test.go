@@ -1,6 +1,7 @@
 package resolve
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -96,5 +97,14 @@ func TestFallbackDiagnostics(t *testing.T) {
 		if event.Task == 0 || event.Platform != "xhs" || event.Seq != i+1 || event.Elapsed == nil || [3]string{event.Strategy, event.Stage, event.Reason} != want {
 			t.Fatalf("unexpected stage: %+v", event)
 		}
+	}
+}
+
+func TestDownloadBudgetStopsFallback(t *testing.T) {
+	if Terminal(context.DeadlineExceeded) {
+		t.Fatal("a single request timeout must allow fallback")
+	}
+	if !Terminal(video.ErrDownloadBudget) || exception.Fetch(t.Context(), video.ErrDownloadBudget) != exception.Timeout {
+		t.Fatal("exhausted download budget must stop retries and preserve the timeout hint")
 	}
 }

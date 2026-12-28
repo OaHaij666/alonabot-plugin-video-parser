@@ -2,11 +2,13 @@ package video
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -41,7 +43,7 @@ func TestProbeAndRemuxLocalMP4(t *testing.T) {
 		return path
 	}
 	videoPath := create("video.mp4", "-f", "lavfi", "-i", "color=red:s=32x32:r=24", "-c:v", "libx264")
-	audioPath := create("audio.mp4", "-f", "lavfi", "-i", "anullsrc", "-c:a", "aac")
+	audioPath := create("audio.mp4", "-f", "lavfi", "-i", "sine=frequency=440", "-c:a", "aac")
 	limits := Limits{Bytes: 1 << 20, Duration: time.Second * 2}
 	client := &http.Client{Transport: trackTransport{"/video": videoPath, "/audio": audioPath}}
 	file, err := Download(ctx, client, Info{}, []Format{
@@ -50,6 +52,56 @@ func TestProbeAndRemuxLocalMP4(t *testing.T) {
 	}, dir, limits)
 	if err != nil || file.Path == "" || file.Info.Duration != time.Second {
 		t.Fatalf("could not join AVC and AAC tracks %+v, %v", file, err)
+	}
+	// 使用同一组源轨生成完整 MP4，避免不同编码器的时间基差异干扰选流验证。
+	muxed := create("complete.mp4", "-i", videoPath, "-i", audioPath, "-c", "copy")
+	checkTracks(t, videoPath, false)
+	checkTracks(t, muxed, true)
+	checkTracks(t, file.Path, true)
+	videoOnly := Format{URL: "https://media.example/video", Protocol: "https", Ext: "mp4", VCodec: "avc1", ACodec: "none", Height: 1080}
+	audio := Format{URL: "https://media.example/audio", Protocol: "https", Ext: "m4a", VCodec: "none", ACodec: "aac", Bitrate: 96}
+	broken := audio
+	broken.URL, broken.Bitrate = "https://media.example/broken", 192
+	corrupt := broken
+	corrupt.URL = "https://media.example/corrupt"
+	complete := Format{URL: "https://media.example/complete", Protocol: "https", Ext: "mp4", VCodec: "avc1", ACodec: "aac", Height: 720}
+	mislabeled := complete
+	mislabeled.URL, mislabeled.Height = videoOnly.URL, 1440
+	for _, tc := range []struct {
+		name        string
+		formats     []Format
+		paths       []string
+		audio, fail bool
+	}{
+		{"complete_first", []Format{videoOnly, audio, complete}, []string{"/complete"}, true, false},
+		{"missing_audio", []Format{mislabeled, complete}, []string{"/video", "/complete"}, true, false},
+		{"native_silent", []Format{videoOnly}, []string{"/video"}, false, false},
+		{"audio_failure", []Format{videoOnly, broken}, []string{"/video", "/broken"}, false, true},
+		{"invalid_audio", []Format{videoOnly, corrupt, audio}, []string{"/video", "/corrupt", "/audio"}, true, false},
+		{"reuse_video", []Format{videoOnly, broken, audio}, []string{"/video", "/broken", "/audio"}, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var paths []string
+			tracks := trackTransport{"/video": videoPath, "/audio": audioPath, "/complete": muxed, "/corrupt": videoPath}
+			c := &http.Client{Transport: mediaTransport(func(r *http.Request) (*http.Response, error) {
+				paths = append(paths, r.URL.Path)
+				return tracks.RoundTrip(r)
+			})}
+			tmp := t.TempDir()
+			got, err := Download(ctx, c, Info{}, tc.formats, tmp, limits)
+			if (err != nil) != tc.fail || !slices.Equal(paths, tc.paths) {
+				t.Fatalf("requests %v, err %v", paths, err)
+			}
+			if err == nil {
+				checkTracks(t, got.Path, tc.audio)
+				if err := os.Remove(got.Path); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if entries, err := os.ReadDir(tmp); err != nil || len(entries) != 0 {
+				t.Fatalf("temporary tracks left: %v, %v", entries, err)
+			}
+		})
 	}
 	if _, err := Verify(ctx, File{}, file.Path, Limits{Bytes: 1, Duration: limits.Duration}); !errors.Is(err, bytelimit.ErrTooLarge) {
 		t.Fatalf("verification with byte limit returned %v", err)
@@ -66,5 +118,85 @@ func TestProbeAndRemuxLocalMP4(t *testing.T) {
 	}
 	if _, err := Verify(ctx, File{}, bad, limits); !errors.Is(err, ErrFormat) {
 		t.Fatalf("verification of fake MP4 returned %v", err)
+	}
+}
+
+type mediaTransport func(*http.Request) (*http.Response, error)
+
+func (fn mediaTransport) RoundTrip(r *http.Request) (*http.Response, error) { return fn(r) }
+
+// checkTracks 对源文件和输出使用相同探测条件，允许一个视频帧和 AAC 封装延迟。
+func checkTracks(t *testing.T, path string, wantAudio bool) {
+	t.Helper()
+	data, err := exec.CommandContext(t.Context(), "ffprobe", "-v", "error", "-show_entries", "stream=codec_name,duration", "-of", "json", path).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var probe struct {
+		Streams []struct {
+			Codec    string `json:"codec_name"`
+			Duration string `json:"duration"`
+		} `json:"streams"`
+	}
+	if err := json.Unmarshal(data, &probe); err != nil {
+		t.Fatal(err)
+	}
+	var codecs []string
+	for _, stream := range probe.Streams {
+		d, err := time.ParseDuration(stream.Duration + "s")
+		if err != nil || d < 950*time.Millisecond || d > 1050*time.Millisecond {
+			t.Fatalf("duration mismatch: %s", data)
+		}
+		codecs = append(codecs, stream.Codec)
+	}
+	if !slices.Contains(codecs, "h264") || slices.Contains(codecs, "aac") != wantAudio {
+		t.Fatalf("unexpected tracks: %s", data)
+	}
+}
+
+// 使用请求携带的截止时间验证预留和早退后的预算归还，不依赖真实网络或定时等待。
+func TestDownloadBudget(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	deadline, _ := ctx.Deadline()
+	var deadlines []time.Time
+	client := &http.Client{Transport: mediaTransport(func(r *http.Request) (*http.Response, error) {
+		d, ok := r.Context().Deadline()
+		if !ok {
+			t.Fatal("download without deadline")
+		}
+		deadlines = append(deadlines, d)
+		return nil, context.DeadlineExceeded
+	})}
+	formats := []Format{{URL: "https://media.example/first", Protocol: "https", Ext: "mp4", ACodec: "aac"}, {URL: "https://media.example/next", Protocol: "https", Ext: "mp4", ACodec: "aac"}}
+	limits := Limits{Bytes: 1 << 20, Duration: time.Minute}
+	_, err := Download(ctx, client, Info{}, formats, t.TempDir(), limits)
+	if !errors.Is(err, context.DeadlineExceeded) || len(deadlines) != 2 || !deadlines[0].Before(deadlines[1]) || !deadlines[1].Before(deadline) || ctx.Err() != nil {
+		t.Fatalf("unexpected deadlines %v, %v", deadlines, err)
+	}
+	cancel()
+	if _, err := Download(ctx, client, Info{}, formats, t.TempDir(), limits); !errors.Is(err, context.Canceled) || len(deadlines) != 2 {
+		t.Fatalf("download continued after cancellation: %v", err)
+	}
+}
+
+func TestShortBudgetIsNotFragmented(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
+	defer cancel()
+	attempt, stop := attemptContext(ctx, true)
+	defer stop()
+	deadline, _ := ctx.Deadline()
+	if got, ok := attempt.Deadline(); !ok || !got.Equal(deadline) {
+		t.Fatal("short remaining budget was divided again")
+	}
+}
+
+func TestExhaustedDownloadBudget(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+	c := &http.Client{Transport: mediaTransport(func(r *http.Request) (*http.Response, error) { <-r.Context().Done(); return nil, r.Context().Err() })}
+	_, err := Download(ctx, c, Info{}, []Format{{URL: "https://media.example/video", Protocol: "https", Ext: "mp4"}}, t.TempDir(), Limits{Bytes: 1 << 20, Duration: time.Minute})
+	if !errors.Is(err, ErrDownloadBudget) || Reason(err) != "timeout" {
+		t.Fatalf("unexpected result %v", err)
 	}
 }

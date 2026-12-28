@@ -71,7 +71,7 @@ func (a *access) downloadHLS(ctx context.Context, file File, format Format, dir 
 	if err := RunHelper(ctx, dir, "ffmpeg", nil, "-nostdin", "-v", "error", "-max_alloc", "67108864", "-y", "-protocol_whitelist", "file", "-f", "mpegts", "-i", filepath.Base(staged.Name()), "-map", "0:v:0", "-map", "0:a:0?", "-map_metadata", "-1", "-map_chapters", "-1", "-c", "copy", "-fs", strconv.FormatInt(limits.Bytes+1, 10), "-movflags", "+faststart", filepath.Base(out.Name())); err != nil {
 		return file, errors.Join(ErrFormat, err)
 	}
-	file, err = Verify(ctx, file, out.Name(), limits)
+	file, err = verify(ctx, file, out.Name(), limits, a.requireAudio)
 	return file, err
 }
 

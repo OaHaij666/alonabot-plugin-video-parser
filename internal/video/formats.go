@@ -17,7 +17,10 @@ import (
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/network"
 )
 
-type access struct{ client *http.Client }
+type access struct {
+	client       *http.Client
+	requireAudio bool
+}
 
 // Format 描述一个媒体候选项，可以是完整视频、单独的音视频轨或 HLS 播放列表。
 type Format struct {
@@ -86,6 +89,9 @@ func rankedFormats(input []Format) []Format {
 	return formats
 }
 
+// ErrDownloadBudget 表示任务只剩后续处理的预留时间，不能再尝试其他解析策略。
+var ErrDownloadBudget = fmt.Errorf("download budget exhausted: %w", context.DeadlineExceeded)
+
 // Download 先尝试直链和分轨合并，再尝试 HLS。调用方提供仅允许访问公网的客户端和独立的输出目录。
 func Download(ctx context.Context, client *http.Client, info Info, formats []Format, dir string, limits Limits) (File, error) {
 	// 1. 检查已知时长并对候选格式排序。
@@ -95,9 +101,19 @@ func Download(ctx context.Context, client *http.Client, info Info, formats []For
 	}
 	a := access{client: client}
 	formats = rankedFormats(formats)
-	ctx, cancel := context.WithTimeout(ctx, formatTimeout)
+	// 为上传和投递留出任务剩余时间的十分之一，最多三秒；不延长原有下载上限。
+	budget := formatTimeout
+	cause := context.DeadlineExceeded
+	if deadline, ok := ctx.Deadline(); ok {
+		left := time.Until(deadline)
+		if available := left - min(left/10, 3*time.Second); available <= budget {
+			budget, cause = available, ErrDownloadBudget
+		}
+	}
+	ctx, cancel := context.WithTimeoutCause(ctx, budget, cause)
 	defer cancel()
-	var direct, hls []Format
+	var complete, direct, hls []Format
+	a.requireAudio = hasAudio(formats)
 	var lastErr error
 	remember := func(err error) {
 		if lastErr == nil || errors.Is(err, bytelimit.ErrTooLarge) || !errors.Is(lastErr, bytelimit.ErrTooLarge) {
@@ -113,7 +129,7 @@ func Download(ctx context.Context, client *http.Client, info Info, formats []For
 	}
 	for _, format := range formats {
 		if ctx.Err() != nil {
-			return file, ctx.Err()
+			return file, context.Cause(ctx)
 		}
 		if !format.direct() || format.Ext != "mp4" || !avc(format.VCodec) && format.VCodec != "" {
 			continue
@@ -126,47 +142,53 @@ func Download(ctx context.Context, client *http.Client, info Info, formats []For
 			remember(bytelimit.ErrTooLarge)
 			continue
 		}
-		if split && bestAudio(formats, limits.Bytes-format.Size) == nil {
+		if split && len(audioChoices(formats, limits.Bytes-format.Size)) == 0 {
 			// 部分 Instagram 短视频本身无声。仅在来源未提供任何音轨时保留纯视频。
-			if hasAudio(formats) {
+			if a.requireAudio {
 				continue
 			}
 			format.ACodec = ""
 		}
-		direct = append(direct, format)
+		if aac(format.ACodec) {
+			complete = append(complete, format)
+		} else {
+			direct = append(direct, format)
+		}
 	}
 
 	// 3. 在直链与 HLS 之间分配尝试次数，优先下载直链。
+	// 完整带声 MP4 不需要第二次取件或合并；各组内仍按高度和码率降序。
+	direct = append(complete, direct...)
 	const attempts = 6
 	hlsBudget := min(len(hls), maxHLSAttempts)
 	directBudget := min(len(direct), attempts-hlsBudget)
 	hlsBudget = min(len(hls), attempts-directBudget)
-	for _, format := range limitCandidates(direct, directBudget) {
+	direct = limitCandidates(direct, directBudget)
+	hls = limitCandidates(hls, hlsBudget)
+	for i, format := range append(direct, hls...) {
 		if ctx.Err() != nil {
-			return file, ctx.Err()
+			return file, context.Cause(ctx)
 		}
 		start := time.Now()
-		candidate, err := a.tryDirect(ctx, file, format, formats, dir, limits)
-		diagnostic.Record(ctx, "download_direct", start, Reason(err))
-		if err == nil || errors.Is(err, ErrDuration) || errors.Is(err, ErrHelper) {
-			return candidate, err
+		attempt, stop := attemptContext(ctx, i+1 < len(direct)+len(hls))
+		var candidate File
+		var err error
+		stage := "download_direct"
+		if i < len(direct) {
+			candidate, err = a.tryDirect(attempt, file, format, formats, dir, limits)
+		} else {
+			stage = "download_hls"
+			candidate, err = a.downloadHLS(attempt, file, format, dir, limits)
 		}
-		remember(err)
-	}
-	for _, format := range limitCandidates(hls, hlsBudget) {
-		if ctx.Err() != nil {
-			return file, ctx.Err()
-		}
-		start := time.Now()
-		candidate, err := a.downloadHLS(ctx, file, format, dir, limits)
-		diagnostic.Record(ctx, "download_hls", start, Reason(err))
+		stop()
+		diagnostic.Record(ctx, stage, start, Reason(err))
 		if err == nil || errors.Is(err, ErrDuration) || errors.Is(err, ErrHelper) {
 			return candidate, err
 		}
 		remember(err)
 	}
 	if ctx.Err() != nil {
-		return file, ctx.Err()
+		return file, context.Cause(ctx)
 	}
 	if lastErr != nil {
 		return file, lastErr
@@ -204,15 +226,35 @@ func hasAudio(formats []Format) bool {
 	return false
 }
 
-func bestAudio(formats []Format, limit int64) *Format {
-	var best *Format
-	for i := range formats {
-		f := &formats[i]
-		if f.direct() && (f.Ext == "m4a" || f.Ext == "mp4") && f.VCodec == "none" && aac(f.ACodec) && f.Size <= limit && (best == nil || f.Bitrate > best.Bitrate) {
-			best = f
+// attemptContext 为备用候选留出三分之一时间。剩余不足两段五秒的拨号窗口时，
+// 不再继续切分，避免后续候选只分到数百毫秒；快速失败仍可继续回退。
+func attemptContext(ctx context.Context, more bool) (context.Context, context.CancelFunc) {
+	if deadline, ok := ctx.Deadline(); ok && more {
+		left := time.Until(deadline)
+		const minAttempt = 5 * time.Second
+		if left >= 2*minAttempt {
+			return context.WithDeadline(ctx, deadline.Add(-max(left/3, minAttempt)))
 		}
 	}
-	return best
+	return context.WithCancel(ctx)
+}
+
+// audioChoices 从已排序的候选中保留最多两个不同的 AAC 地址，限制单次视频下载的重试成本。
+func audioChoices(formats []Format, limit int64) []Format {
+	var choices []Format
+	for _, f := range formats {
+		if !f.direct() || (f.Ext != "m4a" && f.Ext != "mp4") || f.VCodec != "none" || !aac(f.ACodec) || f.Size > limit {
+			continue
+		}
+		if len(choices) > 0 && choices[0].URL == f.URL {
+			continue
+		}
+		choices = append(choices, f)
+		if len(choices) == 2 {
+			break
+		}
+	}
+	return choices
 }
 
 func (a *access) tryDirect(ctx context.Context, file File, format Format, formats []Format, dir string, limits Limits) (File, error) {
@@ -230,21 +272,35 @@ func (a *access) tryDirect(ctx context.Context, file File, format Format, format
 		}
 	}()
 	if format.ACodec != "none" {
-		file, err = Verify(ctx, file, path, limits)
+		file, err = verify(ctx, file, path, limits, a.requireAudio)
 		return file, err
 	}
-	audio := bestAudio(formats, limits.Bytes-size)
-	if audio == nil {
+	// 串行复用视频轨，按实测视频字节限制每次音轨取件，不为并发下载放宽上限。
+	choices := audioChoices(formats, limits.Bytes-size)
+	if len(choices) == 0 {
 		return file, bytelimit.ErrTooLarge
 	}
-	start = time.Now()
-	audioPath, _, err := a.downloadTrack(ctx, *audio, dir, limits.Bytes-size)
-	diagnostic.Record(ctx, "fetch_audio", start, Reason(err))
-	if err != nil {
-		return file, err
+	for i, audio := range choices {
+		if ctx.Err() != nil {
+			return file, ctx.Err()
+		}
+		start = time.Now()
+		attempt, stop := attemptContext(ctx, i+1 < len(choices))
+		var audioPath string
+		audioPath, _, err = a.downloadTrack(attempt, audio, dir, limits.Bytes-size)
+		stop()
+		diagnostic.Record(ctx, "fetch_audio", start, Reason(err))
+		if err != nil {
+			continue
+		}
+		var merged File
+		merged, err = mergeMP4(ctx, file, dir, path, audioPath, limits)
+		_ = os.Remove(audioPath)
+		if !errors.Is(err, ErrUnavailable) && !errors.Is(err, ErrFormat) {
+			return merged, err
+		}
 	}
-	defer os.Remove(audioPath)
-	return mergeMP4(ctx, file, dir, path, audioPath, limits)
+	return file, err
 }
 
 func (a *access) downloadTrack(ctx context.Context, format Format, dir string, limit int64) (string, int64, error) {

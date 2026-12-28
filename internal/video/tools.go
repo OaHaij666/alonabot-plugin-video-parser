@@ -108,7 +108,12 @@ func mp4Input() []string {
 }
 
 // Verify 校验 MP4 的大小、音视频编码和时长。超时长时返回实测时长，仅在成功时设置路径。
-func Verify(ctx context.Context, file File, path string, limits Limits) (result File, failure error) {
+func Verify(ctx context.Context, file File, path string, limits Limits) (File, error) {
+	return verify(ctx, file, path, limits, false)
+}
+
+// verify 仅在来源明确提供音轨时要求输出有声，避免误拒原生静音视频。
+func verify(ctx context.Context, file File, path string, limits Limits, requireAudio bool) (result File, failure error) {
 	start := time.Now()
 	defer func() { diagnostic.Record(ctx, "verify", start, Reason(failure)) }()
 	// 1. 排除非普通文件、超大文件和缺少 MP4 文件头的输入。
@@ -166,6 +171,7 @@ func Verify(ctx context.Context, file File, path string, limits Limits) (result 
 		return file, ErrFormat
 	}
 	video := 0
+	audio := false
 	for _, stream := range probe.Streams {
 		switch stream.Type {
 		case "video":
@@ -177,6 +183,7 @@ func Verify(ctx context.Context, file File, path string, limits Limits) (result 
 			}
 			video++
 		case "audio":
+			audio = true
 			if stream.Codec != "aac" {
 				return file, ErrFormat
 			}
@@ -185,7 +192,7 @@ func Verify(ctx context.Context, file File, path string, limits Limits) (result 
 			duration = length
 		}
 	}
-	if video != 1 {
+	if video != 1 || requireAudio && !audio {
 		return file, ErrFormat
 	}
 	file.Info.Duration = duration
@@ -221,6 +228,6 @@ func mergeMP4(ctx context.Context, file File, dir, videoPath, audioPath string, 
 	if err := RunHelper(ctx, dir, "ffmpeg", nil, args...); err != nil {
 		return file, err
 	}
-	file, err = Verify(ctx, file, name, limits)
+	file, err = verify(ctx, file, name, limits, true)
 	return file, err
 }

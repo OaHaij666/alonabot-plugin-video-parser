@@ -43,11 +43,24 @@ alonabot check .
 - 自动解析测试使用无效代理让解析在联网前返回错误，借此验证全局开关、会话覆盖、提及对象、图文链接和媒体消息的处理。
 - 投递测试用本地字节代替下载结果，检查视频和附件经过 Core 后的内容、拒收重试与成功后的冷却。真实 MP4 校验由前面的解析服务测试覆盖。
 
+## 音轨和候选验证
+
+将 FFmpeg、ffprobe 加入 `PATH` 后运行 `go test -count=1 -v ./internal/video`。测试用 1 秒 H.264 视频和独立 AAC 音轨构造完整 MP4、分轨、原生静音、音频失败及备用轨样例。以 ffprobe 核对编码和各轨时长（容差 50 毫秒），检查重试顺序及临时文件清理。工具缺失时该媒体测试跳过，不计作通过。音轨存在不等于已验证内容或音画同步。
+
+[TikTok 公开样例复测](tiktok.md)区分站点返回、工具提取与媒体取件结果。
+
 ## 解析器公网下载测试
 
-可选的站点测试接收 `VIDEO_TEST_PUBLIC_URL`、`VIDEO_TEST_PROXY` 和 `VIDEO_TEST_MAX_MIB`。
+默认不联网。先将 `ffprobe`、`ffmpeg` 和 `yt-dlp` 加入 `PATH`。下例只测三个平台，删除 `VIDEO_TEST_PLATFORMS` 参数则按注册顺序逐站执行。测试在临时 Core 中绑定网络模板，直接调用平台解析器，不读取生产配置、不向会话发送消息。
 
-```fish
-env VIDEO_TEST_PUBLIC_URL=https://www.bilibili.com/video/BV1GJ411x7h7 \
-  go test ./tests/parser -run '^TestDownloadPublicVideo$' -v
+```sh
+env VIDEO_TEST_PUBLIC=1 VIDEO_TEST_PLATFORMS=bilibili,instagram,twitter \
+  VIDEO_TEST_PROXY=http://127.0.0.1:7890 VIDEO_TEST_DNS=google \
+  go test -count=1 -timeout 25m -v ./tests/parser -run '^TestDownloadPublicVideo$'
 ```
+
+- `VIDEO_TEST_PUBLIC=1` 是必需开关。用 `VIDEO_TEST_PUBLIC_URL` 测单条公开链接时，不要同时设置平台筛选。批量测试可用 `VIDEO_TEST_QZONE_URL` 提供 QQ 空间公开分享。不要提供私人链接或账号凭证。
+- 默认直连、系统 DNS。`VIDEO_TEST_PROXY` 和 `VIDEO_TEST_DNS`（`system`、`google` 或 `cloudflare`）组成测试模板，批量模式只绑定 `instagram,twitter,youtube,tiktok`，单条模式绑定该链接所属平台。可用 `VIDEO_TEST_NETWORK_PLATFORMS` 以逗号分隔的平台名替换绑定范围，其余平台仍直连并使用系统 DNS。
+- 每站默认采用插件预算（40 MiB、45 秒、视频时长 600 秒）。如需复测大文件，在命令中加 `VIDEO_TEST_MAX_MIB=120 VIDEO_TEST_TIMEOUT_SECONDS=75`（范围分别为 1–200、1–600）。这是测试专用预算，不能与默认结果混算。`-timeout` 是整轮测试的时限，扩大单站预算时相应调高。
+- `VIDEO_TEST_REPORT_DIR` 可指定空目录的绝对路径；省略时创建临时报告目录并打印路径。`report.json` 和 `report.md` 以平台、网络模式、DNS 和预算为比较依据。`elapsed_ms` 为单条解析下载耗时，不含独立的 ffprobe 复核。`failure_stage` 是与最终分类一致的最后一个失败阶段（无匹配时为 `parse`），`reason` 是最终分类；按 `failed_steps` 查看失败及回退顺序。成功文件的 `audio_codec=none` 表示未检测到音轨。
+- `missing` 表示没有样例，`recognition_only` 表示只支持识别，均不计为成功。`failed` 表示匹配、下载或复核失败，`success` 表示文件已通过验证。每条样例结束时清理下载文件；失败后仍继续运行其余平台并生成报告，最终测试返回非零状态。报告不包含原始地址、标题或凭证。

@@ -12,6 +12,12 @@ import (
 
 type taskKey struct{}
 type strategyKey struct{}
+type observerKey struct{}
+
+// WithObserver 将脱敏后的阶段事件同步交给回归报告。回调可能并发执行，不应阻塞下载。
+func WithObserver(ctx context.Context, observe func(strategy, stage, reason string)) context.Context {
+	return context.WithValue(ctx, observerKey{}, observe)
+}
 
 type trace struct {
 	logger   *slog.Logger
@@ -58,6 +64,9 @@ func Record(ctx context.Context, stage string, start time.Time, reason string) {
 	strategy, _ := ctx.Value(strategyKey{}).(string)
 	if strategy == "" {
 		strategy = "task"
+	}
+	if observe, _ := ctx.Value(observerKey{}).(func(string, string, string)); observe != nil {
+		observe(strategy, stage, reason)
 	}
 	level := slog.LevelDebug
 	if reason != "ok" || stage == "parse" || stage == "delivery" {
