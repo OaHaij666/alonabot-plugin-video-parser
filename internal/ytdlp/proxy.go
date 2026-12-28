@@ -12,8 +12,8 @@ import (
 )
 
 // startProxy 为本次 yt-dlp 进程启动回环代理，任务结束时关闭监听和空闲连接。
-func startProxy(ctx context.Context, operatorProxy, dnsOverHTTPS string) (string, error) {
-	transport, err := network.NewTransport(operatorProxy, dnsOverHTTPS)
+func startProxy(ctx context.Context, operatorProxy string) (string, error) {
+	transport, err := network.NewTransport(operatorProxy)
 	if err != nil {
 		return "", err
 	}

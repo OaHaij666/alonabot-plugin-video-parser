@@ -243,10 +243,13 @@ func (a *access) downloadTrack(ctx context.Context, format Format, dir string, l
 		return "", 0, bytelimit.ErrTooLarge
 	}
 	u, err := url.Parse(format.URL)
-	if err != nil || network.CheckURL(u) != nil {
+	if err != nil {
 		return "", 0, ErrUnavailable
 	}
 	resp, err := network.Get(ctx, a.client, u, extractorHeaders(format.Headers))
+	if errors.Is(err, network.ErrInvalidURL) {
+		return "", 0, fmt.Errorf("%w: %w", ErrUnavailable, err)
+	}
 	if err != nil {
 		return "", 0, err
 	}

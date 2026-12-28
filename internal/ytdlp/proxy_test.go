@@ -18,7 +18,7 @@ func TestProxyPinsPublicAddressBeforeForwarding(t *testing.T) {
 	defer upstream.Close()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	local, err := startProxy(ctx, upstream.URL, "")
+	local, err := startProxy(ctx, upstream.URL)
 	if err != nil {
 		t.Fatal(err)
 	}

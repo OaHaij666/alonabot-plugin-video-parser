@@ -29,7 +29,6 @@ type Config struct {
 	DedupSeconds       int
 	MaxConcurrent      int
 	Proxy              string
-	DNSOverHTTPS       string
 	Parsers            []sdkconfig.Template
 }
 
@@ -83,8 +82,8 @@ func (v Config) Options(platform string) (video.Options, error) {
 		}
 	}
 	return video.Options{
-		Limits: video.Limits{Bytes: v.MaxSizeMiB * bytesPerMiB, Duration: time.Duration(v.MaxDurationSeconds) * time.Second},
-		Proxy:  v.Proxy, DNSOverHTTPS: v.DNSOverHTTPS,
+		Limits:   video.Limits{Bytes: v.MaxSizeMiB * bytesPerMiB, Duration: time.Duration(v.MaxDurationSeconds) * time.Second},
+		Proxy:    v.Proxy,
 		Endpoint: service.Endpoint, Token: service.Token,
 	}, nil
 }

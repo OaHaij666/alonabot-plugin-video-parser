@@ -2,6 +2,7 @@ package ytdlp
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"os"
 	"strconv"
@@ -15,12 +16,12 @@ const TikTok = "TikTok,vm.tiktok"
 
 // TikTokMP4 keeps the page and media requests in the same yt-dlp session.
 // Only a progressive HTTPS MP4 can be written to the bounded output file.
-func TikTokMP4(ctx context.Context, file video.File, page, dir, operatorProxy, dnsOverHTTPS string, limits video.Limits) (video.File, error) {
+func TikTokMP4(ctx context.Context, file video.File, page, dir, operatorProxy string, limits video.Limits) (video.File, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	proxy, err := startProxy(ctx, operatorProxy, dnsOverHTTPS)
+	proxy, err := startProxy(ctx, operatorProxy)
 	if err != nil {
-		return file, video.ErrBackend
+		return file, fmt.Errorf("%w: %w", video.ErrBackend, err)
 	}
 	args := []string{
 		"--ignore-config", "--no-plugin-dirs", "--no-remote-components", "--no-js-runtimes", "--no-cache-dir",

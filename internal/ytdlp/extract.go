@@ -6,6 +6,7 @@ package ytdlp
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/video"
@@ -24,13 +25,13 @@ type Metadata struct {
 const extractorTemplate = `{"title":%(title)j,"uploader":%(uploader)j,"channel":%(channel)j,"duration":%(duration)j,"is_live":%(is_live)j,"formats":%(formats.:.{url,protocol,ext,vcodec,acodec,http_headers,height,tbr,filesize,filesize_approx})j}`
 
 // Extract 仅启用 names 中以逗号分隔的提取器，读取首个条目的元数据。
-func Extract(ctx context.Context, names, page, dir, operatorProxy, dnsOverHTTPS string) (Metadata, error) {
+func Extract(ctx context.Context, names, page, dir, operatorProxy string) (Metadata, error) {
 	var meta Metadata
 	ctx, cancel := context.WithTimeout(ctx, extractTimeout)
 	defer cancel()
-	proxy, err := startProxy(ctx, operatorProxy, dnsOverHTTPS)
+	proxy, err := startProxy(ctx, operatorProxy)
 	if err != nil {
-		return meta, video.ErrBackend
+		return meta, fmt.Errorf("%w: %w", video.ErrBackend, err)
 	}
 	args := []string{
 		"--ignore-config", "--no-plugin-dirs", "--no-remote-components", "--no-js-runtimes", "--no-cache-dir",

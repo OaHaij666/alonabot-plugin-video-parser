@@ -27,7 +27,7 @@ func (a *Request) ExtractThenPage(strategy Extractor) (video.File, error) {
 // Extractor 指定可用的 yt-dlp 提取器。First 在通用下载前执行，Fallback 在提取或下载失败后尝试。
 type Extractor struct {
 	Names    string
-	First    func(context.Context, video.File, string, string, string, string, video.Limits) (video.File, error)
+	First    func(context.Context, video.File, string, string, string, video.Limits) (video.File, error)
 	Fallback func(context.Context, *http.Client, video.File, string, string, video.Limits) (video.File, error)
 }
 
@@ -54,7 +54,7 @@ func (a *Request) ExtractPage(strategy Extractor, page string) (video.File, erro
 	}
 
 	// 2. 从提取结果筛除直播和超时长视频，优先使用平台指定的下载方式。
-	meta, err := ytdlp.Extract(a.Ctx, strategy.Names, page, dir, a.Opts.Proxy, a.Opts.DNSOverHTTPS)
+	meta, err := ytdlp.Extract(a.Ctx, strategy.Names, page, dir, a.Opts.Proxy)
 	if err == nil {
 		file.Info.Title = video.CleanMetadata(meta.Title)
 		file.Info.Author = video.CleanMetadata(meta.Uploader)
@@ -71,7 +71,7 @@ func (a *Request) ExtractPage(strategy Extractor, page string) (video.File, erro
 			return file, video.ErrDuration
 		}
 		if strategy.First != nil {
-			candidate, e := strategy.First(a.Ctx, file, page, dir, a.Opts.Proxy, a.Opts.DNSOverHTTPS, limits)
+			candidate, e := strategy.First(a.Ctx, file, page, dir, a.Opts.Proxy, limits)
 			if Terminal(e) {
 				return candidate, e
 			}

@@ -1,8 +1,11 @@
 package network
 
 import (
+	"context"
+	"errors"
 	"net/netip"
 	"net/url"
+	"strings"
 	"testing"
 )
 
@@ -25,5 +28,20 @@ func TestPublicDestinations(t *testing.T) {
 		if CheckURL(u) == nil {
 			t.Errorf("accepted %s", raw)
 		}
+	}
+}
+
+func TestCanceledRequestHidesSignedURL(t *testing.T) {
+	client, err := NewClient("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.CloseIdleConnections()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	u := &url.URL{Scheme: "https", Host: "example.org", RawQuery: "signature=secret"}
+	_, err = Get(ctx, client, u, nil)
+	if !errors.Is(err, context.Canceled) || strings.Contains(err.Error(), "secret") {
+		t.Fatalf("canceled request: %v", err)
 	}
 }

@@ -6,26 +6,18 @@ import (
 	"crypto/tls"
 	"encoding/base64"
 	"errors"
+	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
 	"time"
 )
 
-var directDial = (&net.Dialer{Timeout: dialTimeout}).DialContext
-
-// NewTransport 让 HTTP 请求和 CONNECT 隧道共用相同的公网拨号策略。
-func NewTransport(operatorProxy, dnsOverHTTPS string) (*http.Transport, error) {
-	dial, err := upstreamDial(operatorProxy)
-	if err != nil {
-		return nil, err
-	}
-	resolve, err := jsonDNS(dnsOverHTTPS, dial)
-	if err != nil {
-		return nil, err
-	}
-	return transport(dial, resolve), nil
-}
+const (
+	proxyConnectTimeout = 8 * time.Second
+	maxConnectHeaders   = 32 << 10
+)
 
 func upstreamDial(raw string) (dialFunc, error) {
 	if raw == "" {
@@ -46,7 +38,7 @@ func upstreamDial(raw string) (dialFunc, error) {
 	return func(ctx context.Context, network, destination string) (net.Conn, error) {
 		conn, err := directDial(ctx, network, proxyAddr)
 		if err != nil {
-			return nil, errors.New("operator proxy connection failed")
+			return nil, &requestError{"operator proxy connection failed", err}
 		}
 		result, err := connect(ctx, conn, u, destination)
 		if err != nil {
@@ -68,7 +60,7 @@ func connect(ctx context.Context, conn net.Conn, proxy *url.URL, destination str
 	if proxy.Scheme == "https" {
 		secure := tls.Client(conn, &tls.Config{ServerName: proxy.Hostname(), MinVersion: tls.VersionTLS12})
 		if err := secure.HandshakeContext(ctx); err != nil {
-			return nil, errors.New("operator proxy TLS handshake failed")
+			return nil, &requestError{"operator proxy TLS handshake failed", err}
 		}
 		conn = secure
 	}
@@ -79,13 +71,16 @@ func connect(ctx context.Context, conn net.Conn, proxy *url.URL, destination str
 		req.Header.Set("Proxy-Authorization", "Basic "+auth)
 	}
 	if err := req.Write(conn); err != nil {
-		return nil, errors.New("operator proxy CONNECT failed")
+		return nil, &requestError{"operator proxy CONNECT failed", err}
 	}
 	// Keep the response header bounded even when the operator proxy is faulty.
-	reader := bufio.NewReader(&headerConn{Conn: conn, remaining: maxConnectHeaders})
+	reader := bufio.NewReader(io.LimitReader(conn, maxConnectHeaders))
 	resp, err := http.ReadResponse(reader, req)
-	if err != nil || resp.StatusCode != http.StatusOK {
-		return nil, errors.New("operator proxy rejected the public IP tunnel")
+	if err != nil {
+		return nil, &requestError{"invalid operator proxy response", err}
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("operator proxy CONNECT returned HTTP %d", resp.StatusCode)
 	}
 	if err := conn.SetDeadline(time.Time{}); err != nil {
 		return nil, err
@@ -94,19 +89,4 @@ func connect(ctx context.Context, conn net.Conn, proxy *url.URL, destination str
 		return nil, errors.New("unexpected bytes in operator proxy handshake")
 	}
 	return conn, nil
-}
-
-type headerConn struct {
-	net.Conn
-	remaining int
-}
-
-// Read bounds reads while parsing the proxy response headers.
-func (c *headerConn) Read(p []byte) (int, error) {
-	if c.remaining == 0 {
-		return 0, errors.New("operator proxy headers exceeded limit")
-	}
-	n, err := c.Conn.Read(p[:min(len(p), c.remaining)])
-	c.remaining -= n
-	return n, err
 }

@@ -8,29 +8,53 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"time"
 )
 
-// transport 将域名解析和实际连接绑定到同一组已校验的公网地址。
-func transport(dial dialFunc, lookup lookupIP) *http.Transport {
+const (
+	tlsTimeout         = 8 * time.Second
+	responseTimeout    = 12 * time.Second
+	idleTimeout        = 30 * time.Second
+	maxResponseHeaders = 128 << 10
+	maxRedirects       = 8
+	browserAgent       = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36"
+)
+
+type requestError struct {
+	message string
+	cause   error
+}
+
+// Error 仅输出失败阶段，避免日志包含签名链接或代理凭证。
+func (e *requestError) Error() string { return e.message }
+
+// Unwrap 供调用方判断取消、超时等底层原因。
+func (e *requestError) Unwrap() error { return e.cause }
+
+// NewTransport 让 HTTP 请求和 CONNECT 隧道共用相同的公网拨号策略。
+func NewTransport(operatorProxy string) (*http.Transport, error) {
+	dial, err := upstreamDial(operatorProxy)
+	if err != nil {
+		return nil, err
+	}
 	return &http.Transport{
 		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
-			return dialPublic(ctx, network, address, dial, lookup)
+			return dialPublic(ctx, network, address, dial)
 		},
 		ForceAttemptHTTP2:      true,
 		TLSHandshakeTimeout:    tlsTimeout,
 		ResponseHeaderTimeout:  responseTimeout,
 		IdleConnTimeout:        idleTimeout,
 		MaxResponseHeaderBytes: maxResponseHeaders,
-	}
+	}, nil
 }
 
-// NewClient 通过指定的上游代理和 DNS 访问公网，任务结束时关闭空闲连接。
-func NewClient(ctx context.Context, operatorProxy, dnsOverHTTPS string) (*http.Client, error) {
-	tr, err := NewTransport(operatorProxy, dnsOverHTTPS)
+// NewClient 创建可选用上游代理的公网客户端。调用方负责关闭空闲连接。
+func NewClient(operatorProxy string) (*http.Client, error) {
+	tr, err := NewTransport(operatorProxy)
 	if err != nil {
 		return nil, err
 	}
-	context.AfterFunc(ctx, tr.CloseIdleConnections)
 	return &http.Client{
 		Transport: tr,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
@@ -55,7 +79,7 @@ func Get(ctx context.Context, client *http.Client, u *url.URL, headers http.Head
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
-		return nil, errors.New("invalid request")
+		return nil, &requestError{"invalid request", err}
 	}
 	req.Header = headers.Clone()
 	if req.Header == nil {
@@ -66,7 +90,7 @@ func Get(ctx context.Context, client *http.Client, u *url.URL, headers http.Head
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, errors.New("source request failed")
+		return nil, &requestError{"source request failed", err}
 	}
 	if resp.StatusCode != http.StatusOK {
 		resp.Body.Close()

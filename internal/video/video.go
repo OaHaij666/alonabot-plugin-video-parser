@@ -48,11 +48,10 @@ type Limits struct {
 
 // Options 汇总当前请求的下载限制、网络设置和首条匹配的平台配置。
 type Options struct {
-	Limits       Limits
-	Proxy        string
-	DNSOverHTTPS string
-	Endpoint     string
-	Token        string // 仅发送给外部解析服务的令牌。
+	Limits   Limits
+	Proxy    string
+	Endpoint string
+	Token    string // 仅发送给外部解析服务的令牌。
 }
 
 // Info 保存已取得的视频信息，解析失败时可能只有来源网址。

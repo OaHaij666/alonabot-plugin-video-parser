@@ -77,12 +77,6 @@
     "hint": "选填。请使用管理员管理的代理。",
     "secret": true
   },
-  "dns_over_https": {
-    "type": "string",
-    "description": "DNS over HTTPS JSON 接口",
-    "hint": "选填。系统 DNS 无法返回可用地址时，可配置可信的 HTTPS 解析服务。",
-    "default": ""
-  },
   "parsers": {
     "type": "template_list",
     "description": "解析器设置",

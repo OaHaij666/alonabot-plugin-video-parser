@@ -3,11 +3,27 @@ package network
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/netip"
 	"net/url"
 	"strings"
+	"time"
 )
+
+const (
+	httpPort = "80"
+	// HTTPSPort 是 HTTPS 请求和 CONNECT 隧道允许的唯一目标端口。
+	HTTPSPort   = "443"
+	dialTimeout = 5 * time.Second
+	dnsTimeout  = 5 * time.Second
+)
+
+var directDial = (&net.Dialer{Timeout: dialTimeout}).DialContext
+var globalIPv6 = netip.MustParsePrefix("2000::/3")
+
+// ErrInvalidURL 表示请求地址未通过发送前的检查。
+var ErrInvalidURL = errors.New("invalid HTTP URL")
 
 var special = []netip.Prefix{
 	netip.MustParsePrefix("100.64.0.0/10"), netip.MustParsePrefix("192.0.0.0/24"),
@@ -23,7 +39,7 @@ func publicIP(ip netip.Addr) bool {
 	if !ip.IsGlobalUnicast() || ip.IsPrivate() || ip.Zone() != "" {
 		return false
 	}
-	if ip.Is6() && !netip.MustParsePrefix("2000::/3").Contains(ip) {
+	if ip.Is6() && !globalIPv6.Contains(ip) {
 		return false
 	}
 	for _, prefix := range special {
@@ -37,13 +53,13 @@ func publicIP(ip netip.Addr) bool {
 // CheckURL checks the URL and literal IP addresses. The transport must still validate DNS results at dial time.
 func CheckURL(u *url.URL) error {
 	if u == nil || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.Opaque != "" || u.Hostname() == "" {
-		return errors.New("invalid HTTP URL")
+		return ErrInvalidURL
 	}
 	if port := u.Port(); port != "" && (u.Scheme == "https" && port != HTTPSPort || u.Scheme == "http" && port != httpPort) {
-		return errors.New("unsupported HTTP port")
+		return fmt.Errorf("%w: unsupported HTTP port", ErrInvalidURL)
 	}
 	if ip, err := netip.ParseAddr(u.Hostname()); err == nil && !publicIP(ip) {
-		return errors.New("non-public destination")
+		return fmt.Errorf("%w: non-public destination", ErrInvalidURL)
 	}
 	return nil
 }
@@ -51,7 +67,7 @@ func CheckURL(u *url.URL) error {
 type dialFunc func(context.Context, string, string) (net.Conn, error)
 
 // dialPublic 拒绝含非公网地址的解析结果，向上游传递校验后的 IP，避免二次解析。
-func dialPublic(ctx context.Context, network, address string, next dialFunc, resolve lookupIP) (net.Conn, error) {
+func dialPublic(ctx context.Context, network, address string, next dialFunc) (net.Conn, error) {
 	host, port, err := net.SplitHostPort(address)
 	if err != nil || (port != HTTPSPort && port != httpPort) {
 		return nil, errors.New("unsupported destination")
@@ -61,16 +77,13 @@ func dialPublic(ctx context.Context, network, address string, next dialFunc, res
 		return nil, errors.New("destination must be a public host")
 	}
 	lookup, cancel := context.WithTimeout(ctx, dnsTimeout)
-	defer cancel()
-	ip, ipErr := netip.ParseAddr(host)
-	var ips []netip.Addr
-	if ipErr == nil {
-		ips = []netip.Addr{ip}
-	} else {
-		ips, err = resolve(lookup, host)
+	ips, err := net.DefaultResolver.LookupNetIP(lookup, "ip", host)
+	cancel()
+	if err != nil {
+		return nil, &requestError{"destination lookup failed", err}
 	}
-	if err != nil || len(ips) == 0 {
-		return nil, errors.New("destination lookup failed")
+	if len(ips) == 0 {
+		return nil, errors.New("no destination addresses")
 	}
 	for _, ip := range ips {
 		if !publicIP(ip) {
@@ -85,11 +98,12 @@ func dialPublic(ctx context.Context, network, address string, next dialFunc, res
 			if ip.Is4() != ipv4 {
 				continue
 			}
-			conn, err := next(ctx, network, net.JoinHostPort(ip.String(), port))
+			var conn net.Conn
+			conn, err = next(ctx, network, net.JoinHostPort(ip.String(), port))
 			if err == nil {
 				return conn, nil
 			}
 		}
 	}
-	return nil, errors.New("destination connection failed")
+	return nil, &requestError{"destination connection failed", err}
 }

@@ -45,7 +45,7 @@ alonabot check .
 
 ## 解析器公网下载测试
 
-可选的站点测试接收 `VIDEO_TEST_PUBLIC_URL`、`VIDEO_TEST_PROXY`、`VIDEO_TEST_DOH` 和 `VIDEO_TEST_MAX_MIB`。
+可选的站点测试接收 `VIDEO_TEST_PUBLIC_URL`、`VIDEO_TEST_PROXY` 和 `VIDEO_TEST_MAX_MIB`。
 
 ```fish
 env VIDEO_TEST_PUBLIC_URL=https://www.bilibili.com/video/BV1GJ411x7h7 \

@@ -44,7 +44,7 @@ func TestBilibiliRoutes(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("PATH", t.TempDir()) // Force the missing yt-dlp path without external requests.
-			client, err := network.NewClient(t.Context(), "", "")
+			client, err := network.NewClient("")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -105,7 +105,7 @@ func TestBilibiliPageFallback(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			p, item := biliLink(t, tc.raw)
 
-			client, err := network.NewClient(t.Context(), "", "")
+			client, err := network.NewClient("")
 			if err != nil {
 				t.Fatal(err)
 			}
