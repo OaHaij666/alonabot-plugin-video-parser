@@ -1,6 +1,6 @@
 # HTTPS 解析服务
 
-在插件配置的 `platforms` 中添加平台条目，填写 `endpoint` 和可选的 `token`。同一平台使用首条配置。`endpoint` 使用公网 HTTPS 地址。配置 `token` 后，请求携带 Bearer 鉴权。
+在插件配置的 `parsers` 中添加对应平台模板，填写 `endpoint` 和可选的 `token`。同一平台使用第一条配置，后续条目保留原顺序。`endpoint` 使用公网 HTTPS 地址。配置 `token` 后，请求携带 Bearer 鉴权。
 
 插件向 `endpoint` 发送 JSON POST 请求。
 

@@ -1,86 +1,286 @@
 {
-  "auto_group": {
+  "auto_parse": {
     "type": "bool",
-    "description": "Automatically parse links in group chats",
-    "hint": "If disabled, group links require a mention of the bot or the parse command. This can be overridden per profile.",
-    "default": false,
-    "profile": true
+    "description": "自动解析链接和分享卡片",
+    "hint": "会话内的启用和关闭命令优先生效。",
+    "default": true
   },
   "delivery": {
     "type": "string",
-    "description": "Video delivery mode",
-    "hint": "Use MP4 files when the chat service cannot play inline video.",
-    "options": ["video", "file"],
-    "labels": ["Inline video", "MP4 file"],
+    "description": "视频发送方式",
+    "hint": "如果聊天平台无法播放视频消息，可改为发送 MP4 文件。",
+    "options": [
+      "video",
+      "file"
+    ],
+    "labels": [
+      "视频消息",
+      "MP4 文件"
+    ],
     "default": "video",
     "profile": true
   },
   "max_size_mib": {
     "type": "int",
-    "description": "Maximum video size (MiB)",
+    "description": "视频大小上限（MiB）",
     "default": 40,
-    "slider": {"min": 1, "max": 100, "step": 1}
+    "slider": {
+      "min": 1,
+      "max": 100,
+      "step": 1
+    }
   },
   "max_duration_seconds": {
     "type": "int",
-    "description": "Maximum video duration (seconds)",
+    "description": "视频时长上限（秒）",
     "default": 600,
-    "slider": {"min": 1, "max": 3600, "step": 1}
+    "slider": {
+      "min": 1,
+      "max": 3600,
+      "step": 1
+    }
   },
   "timeout_seconds": {
     "type": "int",
-    "description": "Download and upload timeout (seconds)",
+    "description": "视频下载和上传超时（秒）",
     "default": 45,
-    "slider": {"min": 5, "max": 600, "step": 1}
+    "slider": {
+      "min": 5,
+      "max": 600,
+      "step": 1
+    }
   },
   "dedup_seconds": {
     "type": "int",
-    "description": "Repeat link cooldown (seconds)",
-    "hint": "Applies within a conversation. Set to 0 to allow repeating finished requests. Active requests are always deduplicated.",
+    "description": "重复链接冷却时间（秒）",
+    "hint": "同一会话内生效。设为 0 时可再次处理已结束的请求，正在处理的请求始终去重。",
     "default": 90,
-    "slider": {"min": 0, "max": 600, "step": 1}
+    "slider": {
+      "min": 0,
+      "max": 600,
+      "step": 1
+    }
   },
   "max_concurrent": {
     "type": "int",
-    "description": "Maximum concurrent video jobs",
+    "description": "并发视频任务上限",
     "default": 2,
-    "slider": {"min": 1, "max": 8, "step": 1}
+    "slider": {
+      "min": 1,
+      "max": 8,
+      "step": 1
+    }
   },
   "proxy": {
     "type": "string",
-    "description": "Trusted upstream proxy URL",
-    "hint": "Optional. Set a proxy managed by the operator.",
+    "description": "可信出站代理 URL",
+    "hint": "选填。请使用管理员管理的代理。",
     "secret": true
   },
-  "dns_over_https": {
-    "type": "string",
-    "description": "DNS-over-HTTPS JSON endpoint",
-    "hint": "Optional. Use a trusted HTTPS DNS resolver if the system resolver gives unusable addresses.",
-    "default": ""
-  },
-  "platforms": {
-    "type": "list",
-    "description": "Platform credentials and resolvers",
-    "hint": "Optional settings for individual platforms. The first entry for each platform takes precedence.",
+  "parsers": {
+    "type": "template_list",
+    "description": "解析器设置",
+    "hint": "同一平台使用第一条配置。未添加的平台使用默认设置。",
+    "reload": "hot",
     "default": [],
-    "items": {
-      "platform": {
-        "type": "string",
-        "description": "Platform",
-        "default": "bilibili",
-        "options": ["bilibili", "acfun", "douyin", "kuaishou", "qzone", "weibo", "xhs", "zhihu", "tiktok", "youtube", "instagram", "twitter"],
-        "labels": ["Bilibili", "AcFun", "Douyin", "Kuaishou", "Qzone", "Weibo", "Xiaohongshu", "Zhihu", "TikTok", "YouTube", "Instagram", "X / Twitter"]
+    "templates": {
+      "bilibili": {
+        "name": "哔哩哔哩",
+        "items": {
+          "credential": {
+            "type": "text",
+            "secret": true,
+            "description": "客户端凭证",
+            "hint": "仅在首条 B 站配置中粘贴包含 access_token 的用户客户端令牌 JSON。当前使用游客解析。"
+          },
+          "endpoint": {
+            "type": "string",
+            "description": "授权的 HTTPS 解析服务地址",
+            "hint": "选填。填写管理员运营或信任的公网 HTTPS 服务地址。",
+            "default": ""
+          },
+          "token": {
+            "type": "string",
+            "description": "解析服务访问令牌",
+            "secret": true
+          }
+        }
       },
-      "endpoint": {
-        "type": "string",
-        "description": "Authorized HTTPS resolver endpoint",
-        "hint": "Optional public HTTPS endpoint operated or trusted by the administrator.",
-        "default": ""
+      "acfun": {
+        "name": "AcFun",
+        "items": {
+          "endpoint": {
+            "type": "string",
+            "description": "授权的 HTTPS 解析服务地址",
+            "hint": "选填。填写管理员运营或信任的公网 HTTPS 服务地址。",
+            "default": ""
+          },
+          "token": {
+            "type": "string",
+            "description": "解析服务访问令牌",
+            "secret": true
+          }
+        }
       },
-      "token": {
-        "type": "string",
-        "description": "Resolver bearer token",
-        "secret": true
+      "douyin": {
+        "name": "抖音",
+        "items": {
+          "endpoint": {
+            "type": "string",
+            "description": "授权的 HTTPS 解析服务地址",
+            "hint": "选填。填写管理员运营或信任的公网 HTTPS 服务地址。",
+            "default": ""
+          },
+          "token": {
+            "type": "string",
+            "description": "解析服务访问令牌",
+            "secret": true
+          }
+        }
+      },
+      "kuaishou": {
+        "name": "快手",
+        "items": {
+          "endpoint": {
+            "type": "string",
+            "description": "授权的 HTTPS 解析服务地址",
+            "hint": "选填。填写管理员运营或信任的公网 HTTPS 服务地址。",
+            "default": ""
+          },
+          "token": {
+            "type": "string",
+            "description": "解析服务访问令牌",
+            "secret": true
+          }
+        }
+      },
+      "qzone": {
+        "name": "QQ 空间",
+        "items": {
+          "endpoint": {
+            "type": "string",
+            "description": "授权的 HTTPS 解析服务地址",
+            "hint": "选填。填写管理员运营或信任的公网 HTTPS 服务地址。",
+            "default": ""
+          },
+          "token": {
+            "type": "string",
+            "description": "解析服务访问令牌",
+            "secret": true
+          }
+        }
+      },
+      "weibo": {
+        "name": "微博",
+        "items": {
+          "endpoint": {
+            "type": "string",
+            "description": "授权的 HTTPS 解析服务地址",
+            "hint": "选填。填写管理员运营或信任的公网 HTTPS 服务地址。",
+            "default": ""
+          },
+          "token": {
+            "type": "string",
+            "description": "解析服务访问令牌",
+            "secret": true
+          }
+        }
+      },
+      "xhs": {
+        "name": "小红书",
+        "items": {
+          "endpoint": {
+            "type": "string",
+            "description": "授权的 HTTPS 解析服务地址",
+            "hint": "选填。填写管理员运营或信任的公网 HTTPS 服务地址。",
+            "default": ""
+          },
+          "token": {
+            "type": "string",
+            "description": "解析服务访问令牌",
+            "secret": true
+          }
+        }
+      },
+      "zhihu": {
+        "name": "知乎",
+        "items": {
+          "endpoint": {
+            "type": "string",
+            "description": "授权的 HTTPS 解析服务地址",
+            "hint": "选填。填写管理员运营或信任的公网 HTTPS 服务地址。",
+            "default": ""
+          },
+          "token": {
+            "type": "string",
+            "description": "解析服务访问令牌",
+            "secret": true
+          }
+        }
+      },
+      "tiktok": {
+        "name": "TikTok",
+        "items": {
+          "endpoint": {
+            "type": "string",
+            "description": "授权的 HTTPS 解析服务地址",
+            "hint": "选填。填写管理员运营或信任的公网 HTTPS 服务地址。",
+            "default": ""
+          },
+          "token": {
+            "type": "string",
+            "description": "解析服务访问令牌",
+            "secret": true
+          }
+        }
+      },
+      "youtube": {
+        "name": "YouTube",
+        "items": {
+          "endpoint": {
+            "type": "string",
+            "description": "授权的 HTTPS 解析服务地址",
+            "hint": "选填。填写管理员运营或信任的公网 HTTPS 服务地址。",
+            "default": ""
+          },
+          "token": {
+            "type": "string",
+            "description": "解析服务访问令牌",
+            "secret": true
+          }
+        }
+      },
+      "instagram": {
+        "name": "Instagram",
+        "items": {
+          "endpoint": {
+            "type": "string",
+            "description": "授权的 HTTPS 解析服务地址",
+            "hint": "选填。填写管理员运营或信任的公网 HTTPS 服务地址。",
+            "default": ""
+          },
+          "token": {
+            "type": "string",
+            "description": "解析服务访问令牌",
+            "secret": true
+          }
+        }
+      },
+      "twitter": {
+        "name": "X / Twitter",
+        "items": {
+          "endpoint": {
+            "type": "string",
+            "description": "授权的 HTTPS 解析服务地址",
+            "hint": "选填。填写管理员运营或信任的公网 HTTPS 服务地址。",
+            "default": ""
+          },
+          "token": {
+            "type": "string",
+            "description": "解析服务访问令牌",
+            "secret": true
+          }
+        }
       }
     }
   }

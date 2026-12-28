@@ -11,9 +11,8 @@ import (
 
 type object = map[string]any
 
-// ExtractJSON accepts schema.org VideoObject data or an explicitly shaped
-// video record. Common document envelopes such as data and props.pageProps
-// may wrap the record. Arbitrary URL strings and player embeds are ignored.
+// ExtractJSON 优先从 schema.org 的 VideoObject 提取视频，再查找已知结构的视频记录。
+// 支持嵌套在 data、props.pageProps 等字段中的记录，忽略无关链接和嵌入式播放器。
 func ExtractJSON(body []byte, pageURL *url.URL) (Result, error) {
 	if len(body) > MaxDocumentBytes {
 		return Result{}, ErrDocumentTooLarge
@@ -40,10 +39,9 @@ func decodeJSON(body []byte) (any, error) {
 	return root, err
 }
 
-// Only descend through recognized document and media fields. Besides bounding
-// recursion, this avoids treating unrelated preloads and image URLs as videos.
+// jsonVideo 只遍历已知的文档和媒体字段，避免把预加载资源或图片误判为视频。
 func jsonVideo(value any, pageURL *url.URL, depth int, inVideo, linkedData bool) Result {
-	if depth > 24 {
+	if depth > maxJSONDepth {
 		return Result{}
 	}
 	var fallback Result
@@ -198,8 +196,7 @@ func stringsFrom(value any) string {
 	return strings.TrimSpace(text)
 }
 
-// assignedJSON decodes strict JSON at a recognized script assignment. The
-// script is never evaluated. A trailing semicolon is the only extra syntax.
+// assignedJSON 只解析已知赋值语句右侧的 JSON，允许末尾带分号，解析过程不执行脚本。
 func assignedJSON(body []byte) (any, bool) {
 	name, data, ok := bytes.Cut(trimDocument(body), []byte("="))
 	if !ok {

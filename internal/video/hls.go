@@ -13,12 +13,13 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/safehttp"
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/bytelimit"
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/network"
 )
 
-// downloadHLS handles clear, complete MPEG-TS VOD playlists. Each segment goes
-// through the same address and byte limits as a progressive download.
-func (a *access) downloadHLS(ctx context.Context, file File, format extractorFormat, dir string, limits Limits) (File, error) {
+// downloadHLS 只处理完整、未加密的 MPEG-TS 点播列表。
+// 每个分片都要校验目标地址，所有分片共用一个下载大小上限。
+func (a *access) downloadHLS(ctx context.Context, file File, format Format, dir string, limits Limits) (File, error) {
 	u, err := url.Parse(format.URL)
 	if err != nil {
 		return file, ErrUnavailable
@@ -67,21 +68,21 @@ func (a *access) downloadHLS(ctx context.Context, file File, format extractorFor
 	if err := out.Close(); err != nil {
 		return file, err
 	}
-	if err := runHelper(ctx, dir, "ffmpeg", nil, "-nostdin", "-v", "error", "-max_alloc", "67108864", "-y", "-protocol_whitelist", "file", "-f", "mpegts", "-i", filepath.Base(staged.Name()), "-map", "0:v:0", "-map", "0:a:0?", "-map_metadata", "-1", "-map_chapters", "-1", "-c", "copy", "-fs", strconv.FormatInt(limits.Bytes+1, 10), "-movflags", "+faststart", filepath.Base(out.Name())); err != nil {
+	if err := RunHelper(ctx, dir, "ffmpeg", nil, "-nostdin", "-v", "error", "-max_alloc", "67108864", "-y", "-protocol_whitelist", "file", "-f", "mpegts", "-i", filepath.Base(staged.Name()), "-map", "0:v:0", "-map", "0:a:0?", "-map_metadata", "-1", "-map_chapters", "-1", "-c", "copy", "-fs", strconv.FormatInt(limits.Bytes+1, 10), "-movflags", "+faststart", filepath.Base(out.Name())); err != nil {
 		return file, errors.Join(ErrFormat, err)
 	}
-	file, err = verify(ctx, file, out.Name(), limits)
+	file, err = Verify(ctx, file, out.Name(), limits)
 	return file, err
 }
 
 func (a *access) hlsSegments(ctx context.Context, u *url.URL, headers http.Header) ([]*url.URL, float64, error) {
-	resp, err := safehttp.Get(ctx, a.client, u, headers)
+	resp, err := network.Get(ctx, a.client, u, headers)
 	if err != nil {
 		return nil, 0, ErrUnavailable
 	}
 	defer resp.Body.Close()
 	var data bytes.Buffer
-	if err := safehttp.Copy(&data, resp.Body, 512<<10); err != nil {
+	if err := bytelimit.Copy(&data, resp.Body, maxPlaylistBytes); err != nil {
 		return nil, 0, err
 	}
 	return parseHLS(&data, resp.Request.URL)
@@ -108,14 +109,14 @@ func parseHLS(body io.Reader, base *url.URL) ([]*url.URL, float64, error) {
 		case strings.HasPrefix(line, "#EXTINF:"):
 			value, _, _ := strings.Cut(strings.TrimPrefix(line, "#EXTINF:"), ",")
 			seconds, err := strconv.ParseFloat(value, 64)
-			if err != nil || !(seconds > 0 && seconds <= 3600) || pending != 0 {
+			if err != nil || !(seconds > 0 && seconds <= maxSegmentSeconds) || pending != 0 {
 				return nil, 0, ErrFormat
 			}
 			pending = seconds
 		case strings.HasPrefix(line, "#"):
 		default:
 			segment, err := base.Parse(line)
-			if err != nil || safehttp.CheckURL(segment) != nil || pending == 0 || len(segments) >= 2048 {
+			if err != nil || network.CheckURL(segment) != nil || pending == 0 || len(segments) >= maxSegments {
 				return nil, 0, ErrFormat
 			}
 			segments = append(segments, segment)
@@ -130,13 +131,13 @@ func parseHLS(body io.Reader, base *url.URL) ([]*url.URL, float64, error) {
 }
 
 func (a *access) hlsCopy(ctx context.Context, dst io.Writer, segment *url.URL, headers http.Header, limit int64) error {
-	resp, err := safehttp.Get(ctx, a.client, segment, headers)
+	resp, err := network.Get(ctx, a.client, segment, headers)
 	if err != nil {
 		return ErrUnavailable
 	}
 	defer resp.Body.Close()
 	if limit < 188 || resp.ContentLength > limit {
-		return safehttp.ErrTooLarge
+		return bytelimit.ErrTooLarge
 	}
 	var packet [188]byte
 	if _, err := io.ReadFull(resp.Body, packet[:]); err != nil || packet[0] != 0x47 {
@@ -145,5 +146,5 @@ func (a *access) hlsCopy(ctx context.Context, dst io.Writer, segment *url.URL, h
 	if _, err := dst.Write(packet[:]); err != nil {
 		return err
 	}
-	return safehttp.Copy(dst, resp.Body, limit-int64(len(packet)))
+	return bytelimit.Copy(dst, resp.Body, limit-int64(len(packet)))
 }

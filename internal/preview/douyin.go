@@ -27,8 +27,7 @@ type douyinItem struct {
 	} `json:"video"`
 }
 
-// DouyinVideo extracts the watermarked source for the requested video from a
-// public mobile share page. The caller supplies the ID from the share URL.
+// DouyinVideo 从抖音移动端公开分享页中提取带水印的视频地址。id 取自分享链接。
 func DouyinVideo(body []byte, id string) (Result, error) {
 	if len(body) > MaxDocumentBytes {
 		return Result{}, ErrDocumentTooLarge

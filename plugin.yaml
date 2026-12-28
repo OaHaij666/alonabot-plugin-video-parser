@@ -5,4 +5,4 @@ icon: assets/icon.webp
 author: OaHaij666
 role: plugin
 source: github.com/OaHaij666/alonabot-plugin-video-parser
-description: Resolve public video links and send playable videos to the conversation.
+description: 自动解析公开视频链接和分享卡片，将视频发回当前会话。

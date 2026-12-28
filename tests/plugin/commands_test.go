@@ -1,0 +1,61 @@
+package plugin_test
+
+import (
+	"testing"
+
+	"github.com/AlonaBot/AlonaBot/plugintest"
+	"github.com/AlonaBot/AlonaBot/sdk/errcode"
+
+	plugin "github.com/OaHaij666/alonabot-plugin-video-parser"
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/config"
+)
+
+func TestAdminPermissionsAndCredentialRemoval(t *testing.T) {
+	const fixture = `{"parsers":[
+  {"douyin":{"endpoint":"https://example.org","token":"first"}},
+  {"bilibili":{"credential":"{\"access_token\":\"fixture\"}"}},
+  {"douyin":{"endpoint":"https://example.net","token":"second"}}
+ ]}`
+	admin := plugintest.User{ID: "owner"}
+	user := plugintest.User{ID: "member"}
+	group := plugintest.Group("room")
+	private := plugintest.Private(admin.ID)
+	p := plugin.New()
+	h := plugintest.New(t).Plugin(p).Admin(admin.ID).Config(p, fixture).Start()
+	for _, cmd := range []string{"/关闭解析", "/启用解析", "/解析器登录", "/解析器退出 B站"} {
+		result := h.Text(plugintest.Private(user.ID), user, cmd)
+		if len(result.Sends) != 0 || len(result.Diagnostics) != 1 || errcode.Of(result.Diagnostics[0].Err) != errcode.PermissionDenied {
+			t.Fatalf("%s 未按预期拒绝普通成员，诊断 %v", cmd, result.Diagnostics)
+		}
+	}
+
+	h.Text(group, admin, "/解析器登录 B站").RequireReply(t, "请私聊机器人使用解析器登录。")
+	h.Text(group, admin, "/解析器退出 B站").RequireReply(t, "请私聊机器人使用解析器退出。")
+	h.Text(private, admin, "/解析器登录").RequireReply(t, "B 站：已填写，登录状态未验证。")
+	h.Text(private, admin, "/解析器登录 抖音").RequireReply(t, "该平台暂不支持登录。")
+	h.Text(private, admin, "/解析器退出 B站").RequireReply(t, "已清除 B 站 客户端凭证。")
+	h.Text(private, admin, "/解析器登录").RequireReply(t, "B 站：未填写。")
+
+	// 退出后两条同名服务都应留在原位。
+	var cfg config.Config
+	if err := p.Config().Bind(&cfg); err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.Parsers) != 3 || cfg.Parsers[1].Key() != "bilibili" || cfg.Parsers[2].Key() != "douyin" {
+		t.Fatal("退出改变了模板列表顺序")
+	}
+	var backup struct{ Endpoint, Token string }
+	if err := cfg.Parsers[2].Bind(&backup); err != nil {
+		t.Fatal(err)
+	}
+	if backup.Endpoint != "https://example.net" || backup.Token != "second" {
+		t.Fatal("重复模板的服务配置丢失")
+	}
+	opts, err := cfg.Options("douyin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if opts.Endpoint != "https://example.org" || opts.Token != "first" {
+		t.Fatal("退出影响了其他解析器的服务配置")
+	}
+}
