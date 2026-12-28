@@ -23,7 +23,7 @@ const (
 // Fetch 将下载错误转换为会话提示，避免暴露请求地址和凭证。
 func Fetch(ctx context.Context, err error) string {
 	switch {
-	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+	case errors.Is(ctx.Err(), context.DeadlineExceeded), errors.Is(err, video.ErrDownloadBudget):
 		return Timeout
 	case errors.Is(err, bytelimit.ErrTooLarge):
 		return "视频超出了设置的文件大小上限。"
@@ -33,6 +33,8 @@ func Fetch(ctx context.Context, err error) string {
 		return "来源未提供兼容的 MP4 视频。"
 	case errors.Is(err, video.ErrHelper):
 		return "服务器缺少所需的视频处理工具。"
+	case errors.Is(err, video.ErrRegionUnavailable):
+		return "视频平台提示当前访问地区已停止服务。"
 	case errors.Is(err, video.ErrBackend):
 		return "配置的解析服务无法处理此链接。"
 	default:

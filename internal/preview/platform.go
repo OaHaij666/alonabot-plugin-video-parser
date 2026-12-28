@@ -109,3 +109,12 @@ func explicitlyFalse(value any) bool {
 	flag, ok := value.(bool)
 	return ok && !flag
 }
+
+// TikTokServiceNotice 只识别官方香港停服页，普通介绍页、验证页或无视频页面不推断为地区限制。
+func TikTokServiceNotice(page *url.URL, body []byte) bool {
+	if !platformURL(page, "www.tiktok.com", "tiktok.com") || strings.TrimSuffix(page.Path, "/") != "/hk/about" {
+		return false
+	}
+	text := bytes.ToLower(body)
+	return bytes.Contains(text, []byte("hong kong")) && bytes.Contains(text, []byte("discontinued"))
+}

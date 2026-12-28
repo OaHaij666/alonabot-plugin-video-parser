@@ -92,7 +92,7 @@ func (a *Request) ExtractPage(strategy Extractor, page string) (video.File, erro
 	}
 
 	// 3. 按平台策略尝试备用接口。接口也找不到视频时保留原始错误。
-	if strategy.Fallback == nil || err == nil || errors.Is(err, video.ErrDuration) || a.Ctx.Err() != nil {
+	if strategy.Fallback == nil || err == nil || errors.Is(err, video.ErrDownloadBudget) || errors.Is(err, video.ErrDuration) || a.Ctx.Err() != nil {
 		return file, err
 	}
 	fallback := diagnostic.Strategy(ctx, "platform_api")

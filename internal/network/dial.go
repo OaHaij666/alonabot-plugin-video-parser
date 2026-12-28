@@ -78,7 +78,13 @@ func dialPublic(ctx context.Context, network, address string, resolver *net.Reso
 		return nil, errors.New("destination must be a public host")
 	}
 	start := time.Now()
-	lookup, cancel := context.WithTimeout(ctx, dnsTimeout)
+	// 加密 DNS 还需建立隧道和 TLS 连接。允许解析器在首次五秒超时后使用剩余窗口，
+	// 不延长单次握手或调用方的截止时间，也不更换解析服务。
+	budget := dnsTimeout
+	if resolver.Dial != nil {
+		budget = 8 * time.Second
+	}
+	lookup, cancel := context.WithTimeout(ctx, budget)
 	ips, err := resolver.LookupNetIP(lookup, "ip", host)
 	cancel()
 	if err != nil {

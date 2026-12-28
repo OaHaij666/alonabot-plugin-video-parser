@@ -39,6 +39,9 @@ func (a *Request) ReadPageWithHeaders(ctx context.Context, page *url.URL, header
 	if err := bytelimit.Copy(&buf, resp.Body, MaxPage); err != nil {
 		return preview.Result{}, "", err
 	}
+	if a.Item.Platform == "tiktok" && preview.TikTokServiceNotice(resp.Request.URL, buf.Bytes()) {
+		return preview.Result{}, "", video.ErrRegionUnavailable
+	}
 	r, err := preview.Extract(buf.Bytes(), resp.Request.URL)
 	return r, resp.Request.URL.Scheme + "://" + resp.Request.URL.Host + "/", err
 }
