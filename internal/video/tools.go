@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"time"
 
@@ -25,6 +26,9 @@ func RunHelper(ctx context.Context, dir, name string, output io.Writer, args ...
 	switch name {
 	case "ffmpeg":
 		stage = "merge"
+		if slices.Contains(args, "libx264") {
+			stage = "encode"
+		}
 	case "ffprobe":
 		stage = "probe"
 	case "yt-dlp":

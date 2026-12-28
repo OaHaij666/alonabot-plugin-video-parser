@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -30,6 +32,7 @@ type Format struct {
 	VCodec     string      `json:"vcodec"`
 	ACodec     string      `json:"acodec"`
 	Headers    http.Header `json:"-"`
+	Width      int         `json:"width"`
 	Height     int         `json:"height"`
 	Bitrate    float64     `json:"tbr"`
 	Size       int64       `json:"filesize"`
@@ -94,12 +97,12 @@ var ErrDownloadBudget = fmt.Errorf("download budget exhausted: %w", context.Dead
 
 // Download 先尝试直链和分轨合并，再尝试 HLS。调用方提供仅允许访问公网的客户端和独立的输出目录。
 func Download(ctx context.Context, client *http.Client, info Info, formats []Format, dir string, limits Limits) (File, error) {
-	// 1. 检查已知时长并对候选格式排序。
+	// 检查已知时长并对候选格式排序。
 	file := File{Info: info}
 	if info.Duration > limits.Duration {
 		return file, ErrDuration
 	}
-	a := access{client: client}
+	a := access{client: client, requireAudio: hasAudio(formats)}
 	formats = rankedFormats(formats)
 	// 为上传和投递留出任务剩余时间的十分之一，最多三秒；不延长原有下载上限。
 	budget := formatTimeout
@@ -112,8 +115,21 @@ func Download(ctx context.Context, client *http.Client, info Info, formats []For
 	}
 	ctx, cancel := context.WithTimeoutCause(ctx, budget, cause)
 	defer cancel()
+	candidate, err := a.downloadCandidates(ctx, file, formats, dir, limits)
+	input := limits.inputLimits()
+	if !errors.Is(err, bytelimit.ErrTooLarge) || input.Bytes <= limits.Bytes || ctx.Err() != nil {
+		return candidate, err
+	}
+	// 只在普通候选均未成功且遇到大小限制后，允许额外一轮受限取件。
+	candidate, err = a.downloadCandidates(ctx, file, formats, dir, input)
+	if err != nil {
+		return candidate, err
+	}
+	return finishInput(ctx, candidate, dir, limits)
+}
+
+func (a *access) downloadCandidates(ctx context.Context, file File, formats []Format, dir string, limits Limits) (File, error) {
 	var complete, direct, hls []Format
-	a.requireAudio = hasAudio(formats)
 	var lastErr error
 	remember := func(err error) {
 		if lastErr == nil || errors.Is(err, bytelimit.ErrTooLarge) || !errors.Is(lastErr, bytelimit.ErrTooLarge) {
@@ -121,7 +137,7 @@ func Download(ctx context.Context, client *http.Client, info Info, formats []For
 		}
 	}
 
-	// 2. 按封装、编码和大小筛选候选，分别收集 HLS 和直链。
+	// 1. 按封装、编码和大小筛选候选，分别收集 HLS 和直链。
 	for _, format := range formats {
 		if (format.Protocol == "m3u8" || format.Protocol == "m3u8_native") && (format.VCodec == "" || avc(format.VCodec)) && (format.ACodec == "" || format.ACodec == "none" || aac(format.ACodec)) {
 			hls = append(hls, format)
@@ -145,6 +161,9 @@ func Download(ctx context.Context, client *http.Client, info Info, formats []For
 		if split && len(audioChoices(formats, limits.Bytes-format.Size)) == 0 {
 			// 部分 Instagram 短视频本身无声。仅在来源未提供任何音轨时保留纯视频。
 			if a.requireAudio {
+				if len(audioChoices(formats, limits.inputLimits().Bytes)) > 0 {
+					remember(bytelimit.ErrTooLarge)
+				}
 				continue
 			}
 			format.ACodec = ""
@@ -156,16 +175,42 @@ func Download(ctx context.Context, client *http.Client, info Info, formats []For
 		}
 	}
 
-	// 3. 在直链与 HLS 之间分配尝试次数，优先下载直链。
+	// 2. 在直链与 HLS 之间分配尝试次数，优先下载直链。
 	// 完整带声 MP4 不需要第二次取件或合并；各组内仍按高度和码率降序。
 	direct = append(complete, direct...)
+	if limits.Quality > 0 {
+		preferQuality(direct, limits.Quality)
+		preferQuality(hls, limits.Quality)
+	}
+	if slog.Default().Enabled(ctx, slog.LevelDebug) {
+		var levels []int
+		for _, group := range [][]Format{direct, hls} {
+			for _, f := range group {
+				if edge := f.shortEdge(); edge > 0 {
+					levels = append(levels, edge)
+				}
+			}
+		}
+		slices.Sort(levels)
+		slog.DebugContext(ctx, "可用视频档位", "short_edges", slices.Compact(levels), "quality_limit", limits.Quality, "input_bytes", limits.Bytes)
+	}
 	const attempts = 6
 	hlsBudget := min(len(hls), maxHLSAttempts)
 	directBudget := min(len(direct), attempts-hlsBudget)
 	hlsBudget = min(len(hls), attempts-directBudget)
-	direct = limitCandidates(direct, directBudget)
-	hls = limitCandidates(hls, hlsBudget)
-	for i, format := range append(direct, hls...) {
+	if limits.Quality > 0 {
+		// 偏好模式末项可能是最高的超额档，不能覆盖优先级更高的低档候选。
+		direct, hls = direct[:directBudget], hls[:hlsBudget]
+	} else {
+		direct = limitCandidates(direct, directBudget)
+		hls = limitCandidates(hls, hlsBudget)
+	}
+	candidates := append(direct, hls...)
+	if limits.Quality > 0 {
+		// 保持原有组内顺序，跨封装按短边偏好选档，防止高档直链挤掉合适的 HLS。
+		preferQuality(candidates, limits.Quality)
+	}
+	for i, format := range candidates {
 		if ctx.Err() != nil {
 			return file, context.Cause(ctx)
 		}
@@ -174,7 +219,7 @@ func Download(ctx context.Context, client *http.Client, info Info, formats []For
 		var candidate File
 		var err error
 		stage := "download_direct"
-		if i < len(direct) {
+		if format.direct() {
 			candidate, err = a.tryDirect(attempt, file, format, formats, dir, limits)
 		} else {
 			stage = "download_hls"
@@ -182,6 +227,22 @@ func Download(ctx context.Context, client *http.Client, info Info, formats []For
 		}
 		stop()
 		diagnostic.Record(ctx, stage, start, Reason(err))
+		if err == nil {
+			reason := "auto"
+			if limits.Quality > 0 {
+				switch edge := format.shortEdge(); {
+				case edge == 0:
+					reason = "unknown_resolution"
+				case edge == limits.Quality:
+					reason = "preferred"
+				case edge < limits.Quality:
+					reason = "lower_available"
+				default:
+					reason = "higher_only"
+				}
+			}
+			slog.DebugContext(ctx, "视频选流结果", "reason", reason, "quality_limit", limits.Quality, "selected_short_edge", format.shortEdge(), "strategy", stage, "candidate_index", i, "input_bytes", limits.Bytes)
+		}
 		if err == nil || errors.Is(err, ErrDuration) || errors.Is(err, ErrHelper) {
 			return candidate, err
 		}
@@ -194,6 +255,26 @@ func Download(ctx context.Context, client *http.Client, info Info, formats []For
 		return file, lastErr
 	}
 	return file, ErrUnavailable
+}
+
+// shortEdge 横竖屏按短边比较，旧提取器只有高度时沿用高度。
+func (f Format) shortEdge() int {
+	if f.Width > 0 && f.Height > 0 {
+		return min(f.Width, f.Height)
+	}
+	return max(0, f.Height)
+}
+
+// preferQuality 优先选择不超过偏好且最接近的档位；缺少合适档位时尝试未知和最小超额档。
+func preferQuality(formats []Format, limit int) {
+	rank := func(f Format) int {
+		edge := f.shortEdge()
+		if edge <= limit {
+			return -edge
+		}
+		return edge
+	}
+	sort.SliceStable(formats, func(i, j int) bool { return rank(formats[i]) < rank(formats[j]) })
 }
 
 // limitCandidates 截取候选列表时为排名最后的格式留一次尝试机会。

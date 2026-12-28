@@ -82,7 +82,7 @@ func (a *Request) ExtractPage(strategy Extractor, page string) (video.File, erro
 			start = time.Now()
 			candidate, e := strategy.First(first, file, page, dir, a.Opts.Network, limits)
 			diagnostic.Record(first, "download", start, video.Reason(e))
-			if Terminal(e) {
+			if e == nil || errors.Is(e, video.ErrDuration) || errors.Is(e, video.ErrDownloadBudget) {
 				return candidate, e
 			}
 		}

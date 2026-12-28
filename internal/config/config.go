@@ -4,6 +4,7 @@ package config
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/AlonaBot/AlonaBot/sdk"
@@ -16,13 +17,15 @@ import (
 const (
 	credentialKey = "credential"
 	bytesPerMiB   = 1 << 20
-	fileDelivery  = "file"
 )
 
 // Config 保存一次绑定的有效配置，包含当前会话的发送方式。
 type Config struct {
 	AutoParse          bool
 	Delivery           string
+	Quality            string
+	CompressOversize   bool
+	MaxInputMiB        int64 `config:"max_input_mib"`
 	MaxSizeMiB         int64 `config:"max_size_mib"`
 	MaxDurationSeconds int64
 	TimeoutSeconds     int
@@ -79,9 +82,6 @@ func Register(p *sdk.Plugin, factory *parser.Factory) {
 	p.OnConfigChanged(func(_ context.Context, change sdkconfig.Change) error { return check(change.New) })
 }
 
-// AsFile 指示当前会话是否要求以附件发送视频。
-func (v Config) AsFile() bool { return v.Delivery == fileDelivery }
-
 // Options 固定首条匹配的服务和网络设置，客户端凭证留在配置层。
 func (v Config) Options(platform string) (video.Options, error) {
 	var service struct{ Endpoint, Token, Route string }
@@ -101,8 +101,18 @@ func (v Config) Options(platform string) (video.Options, error) {
 	if err != nil {
 		return video.Options{}, err
 	}
+	limits := video.Limits{Bytes: v.MaxSizeMiB * bytesPerMiB, Duration: time.Duration(v.MaxDurationSeconds) * time.Second}
+	if v.Quality != "" && v.Quality != "auto" {
+		limits.Quality, err = strconv.Atoi(v.Quality)
+		if err != nil {
+			return video.Options{}, fmt.Errorf("invalid quality preference")
+		}
+	}
+	if v.CompressOversize && v.MaxInputMiB > v.MaxSizeMiB && v.MaxInputMiB <= 200 {
+		limits.InputBytes = v.MaxInputMiB * bytesPerMiB
+	}
 	return video.Options{
-		Limits:   video.Limits{Bytes: v.MaxSizeMiB * bytesPerMiB, Duration: time.Duration(v.MaxDurationSeconds) * time.Second},
+		Limits:   limits,
 		Network:  selected,
 		Endpoint: service.Endpoint, Token: service.Token,
 	}, nil

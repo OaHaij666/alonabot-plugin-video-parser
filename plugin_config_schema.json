@@ -11,14 +11,41 @@
     "hint": "如果聊天平台无法播放视频消息，可改为发送 MP4 文件。",
     "options": [
       "video",
-      "file"
+      "file",
+      "video_fallback"
     ],
     "labels": [
       "视频消息",
-      "MP4 文件"
+      "MP4 文件",
+      "视频不支持或明确拒收时改发附件"
     ],
     "default": "video",
     "profile": true
+  },
+  "quality": {
+    "type": "string",
+    "description": "清晰度偏好",
+    "hint": "按画面短边选档，缺档优先较低档。只有更高档时选最低可用档，不放大或强制转码。",
+    "options": ["auto", "360", "480", "720", "1080", "1440", "2160"],
+    "labels": ["自动", "360p", "480p", "720p", "1080p", "1440p", "2160p"],
+    "default": "auto",
+    "profile": true,
+    "reload": "hot"
+  },
+  "compress_oversize": {
+    "type": "bool",
+    "description": "超限时允许本地压缩",
+    "hint": "先尝试可用的小体积候选。压缩需要 FFmpeg，消耗额外 CPU 和磁盘，仍受任务超时约束。",
+    "default": false,
+    "reload": "hot"
+  },
+  "max_input_mib": {
+    "type": "int",
+    "description": "压缩输入上限（MiB）",
+    "hint": "仅启用压缩时生效。不高于发送上限时不扩大取件范围。",
+    "default": 120,
+    "slider": {"min": 1, "max": 200, "step": 1},
+    "reload": "hot"
   },
   "max_size_mib": {
     "type": "int",

@@ -15,3 +15,20 @@ func TestVideoStatusWithRejectedCaption(t *testing.T) {
 		t.Errorf("videoStatus = %v, want accepted", got)
 	}
 }
+
+func TestExplicitRejection(t *testing.T) {
+	if !explicitRejection(&message.SendResult{Status: message.SendRejected}) {
+		t.Fatal("missing explicit rejection")
+	}
+	for _, r := range []*message.SendResult{
+		nil, {}, {Status: message.SendUnknown},
+		{Status: message.SendPartial, PartResults: []message.PartResult{{Status: message.PartRejected}}},
+		{Status: message.SendRejected, PartResults: []message.PartResult{{Status: message.PartRejected, PlatformMessageIDs: []string{"confirmed"}}}},
+		{Status: message.SendRejected, PlatformMessageIDs: []string{"confirmed"}},
+		{Status: message.SendRejected, PartResults: []message.PartResult{{Status: message.PartUnknown}}},
+	} {
+		if explicitRejection(r) {
+			t.Fatalf("uncertain outcome allowed a duplicate: %+v", r)
+		}
+	}
+}

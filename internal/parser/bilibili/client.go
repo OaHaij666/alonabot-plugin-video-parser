@@ -101,7 +101,16 @@ func downloadPart(ctx context.Context, api, client *http.Client, file video.File
 		return nil
 	}
 	var lastErr error
-	for _, quality := range []string{quality720p, quality360p} {
+	qualities := []string{quality720p, quality360p}
+	if limits.Quality > 0 && limits.Quality < 720 {
+		qualities = []string{quality360p, quality720p}
+	}
+	// 两档都无法直接发送时，才对不超过输入硬限制的较小来源尝试压缩。
+	var oversized string
+	var smallest int64
+	normal := limits
+	normal.InputBytes = 0
+	for _, quality := range qualities {
 		q.Set("qn", quality)
 		stream, size, err := playURL(ctx, api, q)
 		if ctx.Err() != nil {
@@ -113,17 +122,24 @@ func downloadPart(ctx context.Context, api, client *http.Client, file video.File
 			}
 			continue
 		}
+		var candidate video.File
 		if size > limits.Bytes {
-			lastErr = bytelimit.ErrTooLarge
-			continue
+			err = bytelimit.ErrTooLarge
+		} else {
+			candidate, err = video.DownloadMP4(ctx, &media, file.Info, stream, http.Header{"Referer": {referer}}, dir, normal)
 		}
-		candidate, err := video.DownloadMP4(ctx, &media, file.Info, stream, http.Header{"Referer": {referer}}, dir, limits)
+		if errors.Is(err, bytelimit.ErrTooLarge) && limits.InputBytes > limits.Bytes && size <= limits.InputBytes && (oversized == "" || size > 0 && (smallest == 0 || size < smallest)) {
+			oversized, smallest = stream, size
+		}
 		if err == nil || errors.Is(err, video.ErrDuration) || errors.Is(err, video.ErrHelper) {
 			return candidate, err
 		}
 		if !errors.Is(lastErr, bytelimit.ErrTooLarge) {
 			lastErr = err
 		}
+	}
+	if oversized != "" {
+		return video.DownloadMP4(ctx, &media, file.Info, oversized, http.Header{"Referer": {referer}}, dir, limits)
 	}
 	return file, lastErr
 }
