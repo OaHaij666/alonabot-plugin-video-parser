@@ -19,7 +19,19 @@ func TestAutoParseRespectsSessionAndMessageFilters(t *testing.T) {
 	p := plugin.New()
 	h := plugintest.New(t).Plugin(p).Admin(admin.ID).Config(p, `{"networks":[{"route":{"name":"offline","proxy":"invalid"}}],"parsers":[{"bilibili":{"route":"offline"}}]}`).Start()
 	h.Text(group, member, url).RequireReply(t, failure)
+	quote := message.Quote(message.Ref(message.SID(plugintest.InstanceID, message.ChatGroup, "room", ""), "42"))
+	quote.Snapshot = &message.ForwardItem{Chain: message.Chain{message.Text(url)}}
+	parse := func() plugintest.Result {
+		return h.Message(group, member, message.Chain{quote, message.Text("/解析")})
+	}
+	parse().RequireReply(t, failure)
+	h.Text(group, member, "/解析").RequireReply(t, "请引用一条含视频链接的消息发送 /解析。")
+	quote.Snapshot.Chain = message.Chain{message.Text("无链接")}
+	parse().RequireReply(t, "引用消息中没有可解析的视频链接。")
+	quote.Snapshot = nil
+	parse().RequireReply(t, "无法读取引用消息，请直接发送视频链接。")
 	h.Text(group, admin, "/关闭解析").RequireReply(t, "已在当前会话关闭自动解析。")
+	parse().RequireReply(t, "当前会话已关闭解析。")
 	requireQuiet(t, h.Text(group, member, url))
 	h.Text(plugintest.Private(member.ID), member, url).RequireReply(t, failure)
 	h.Text(group, admin, "/启用解析").RequireReply(t, "已在当前会话启用自动解析。")
