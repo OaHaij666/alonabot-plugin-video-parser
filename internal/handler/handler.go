@@ -8,11 +8,14 @@ import (
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/handler/enable"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/handler/login"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/handler/logout"
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/handler/status"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/parser"
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/task"
 )
 
-// Register 为当前插件注册会话开关和凭证管理命令。
-func Register(plugin *sdk.Plugin, factory *parser.Factory) {
+// Register 为当前插件注册会话开关、凭证管理和本地状态查询命令。
+func Register(plugin *sdk.Plugin, factory *parser.Factory, runner *task.Runner) {
+	status.Register(plugin, factory, runner)
 	enable.Register(plugin)
 	disable.Register(plugin)
 	login.Register(plugin, factory)

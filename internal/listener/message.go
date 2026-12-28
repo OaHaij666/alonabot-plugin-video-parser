@@ -1,4 +1,4 @@
-// Package listener 筛选入站消息并提取首个可解析链接。
+// Package listener 筛选入站消息并按会话配置选择可解析链接。
 package listener
 
 import (
@@ -19,10 +19,9 @@ const (
 )
 
 // Register 每个插件实例共用一个任务队列，仅监听非命令消息。
-func Register(plugin *sdk.Plugin, factory *parser.Factory) {
-	var runner task.Runner
+func Register(plugin *sdk.Plugin, factory *parser.Factory, runner *task.Runner) {
 	plugin.OnMessage().ID(routeID).Priority(routePriority).Rule(rule.NotCommand()).Handle(func(c *sdk.MessageContext, payload *message.CreatedPayload) error {
-		// 1. 排除无关会话和已带媒体的消息，再选取首个可解析链接。
+		// 1. 排除无关会话和已带媒体的消息。
 		e := c.Event()
 		if !session.Allowed(e) {
 			return nil
@@ -36,21 +35,20 @@ func Register(plugin *sdk.Plugin, factory *parser.Factory) {
 				return nil
 			}
 		}
-		item, ok := share.Find(factory, payload.Chain)
-		if !ok {
-			return nil
-		}
-
 		// 2. 绑定当前会话的有效配置，再应用会话开关。
 		var cfg config.Config
 		if err := c.Config().Bind(&cfg); err != nil {
 			return err
 		}
+		items := share.Select(factory, payload.Chain, cfg.MaxLinks, cfg.Allowed)
+		if len(items) == 0 {
+			return nil
+		}
 		enabled, err := session.Enabled(c, c.Session(), cfg.AutoParse)
 		if err != nil || !enabled {
 			return err
 		}
-		return runner.Submit(c, item, cfg)
+		return runner.SubmitMany(c, items, cfg)
 	})
 }
 

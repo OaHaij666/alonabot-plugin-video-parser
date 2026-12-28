@@ -16,9 +16,14 @@ func TestQQShareLink(t *testing.T) {
 		Data string `json:"data"`
 	}{Data: `{"data":"{\"meta\":{\"detail_1\":{\"qqdocurl\":\"https://b23.tv/demo123?token=private\"}}}"}`}
 	card := native.Extension("onebot11", "onebot11.json", 1, outer)
-	item, ok := Find(factory, message.Chain{message.Mention("bot"), card})
-	if !ok || item.Platform != "bilibili" || item.SafeURL() != "https://b23.tv/demo123" {
-		t.Fatalf("Find = %#v, %t", item, ok)
+	allowed := func(string) bool { return true }
+	items := Select(factory, message.Chain{message.Mention("bot"), card}, 1, allowed)
+	if len(items) != 1 {
+		t.Fatal("missing share")
+	}
+	item := items[0]
+	if item.Platform != "bilibili" || item.SafeURL() != "https://b23.tv/demo123" {
+		t.Fatalf("unexpected platform %s", item.Platform)
 	}
 	for _, invalid := range []message.Segment{
 		native.Extension("other", "onebot11.json", 1, outer),
@@ -26,8 +31,24 @@ func TestQQShareLink(t *testing.T) {
 		native.Extension("onebot11", "onebot11.json", 1, map[string]string{"desc": "https://b23.tv/demo123"}),
 		native.Extension("onebot11", "onebot11.json", 1, map[string]string{"url": "https://b23.tv/demo123", "desc": strings.Repeat("x", maxShareJSON)}),
 	} {
-		if _, ok := Find(factory, message.Chain{invalid}); ok {
+		if len(Select(factory, message.Chain{invalid}, 1, allowed)) != 0 {
 			t.Error("Find accepted an unsupported envelope")
 		}
+	}
+}
+
+func TestSelectOrdered(t *testing.T) {
+	factory := parser.NewFactory()
+	chain := message.Chain{
+		message.Text("https://v.douyin.com/demo/ av1 https://www.bilibili.com/video/av1?utm_source=test https://x.com/i/status/719944021058060289"),
+		native.Extension("onebot11", "onebot11.share", 1, map[string]string{"url": "https://b23.tv/demo123"}), message.Text("av2"),
+	}
+	allowed := func(platform string) bool { return platform != "douyin" }
+	items := Select(factory, chain, 3, allowed)
+	if len(items) != 3 || items[0].URL.Path != "/video/av1" || items[1].Platform != "twitter" || items[2].URL.Host != "b23.tv" {
+		t.Fatalf("unexpected order: %v", items)
+	}
+	if one := Select(factory, chain, 1, allowed); len(one) != 1 || one[0].Key() != items[0].Key() {
+		t.Fatal("default limit not respected")
 	}
 }

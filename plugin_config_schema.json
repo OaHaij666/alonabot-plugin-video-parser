@@ -3,7 +3,44 @@
     "type": "bool",
     "description": "自动解析链接和分享卡片",
     "hint": "会话内的启用和关闭命令优先生效。",
-    "default": true
+    "default": true,
+    "profile": true
+  },
+  "disabled_platforms": {
+    "type": "list",
+    "description": "关闭解析的平台",
+    "hint": "未选择的平台默认开启。Profile 替换整份列表。",
+    "options": ["bilibili", "acfun", "douyin", "kuaishou", "qzone", "weibo", "xhs", "zhihu", "tiktok", "youtube", "instagram", "twitter"],
+    "labels": ["哔哩哔哩", "AcFun", "抖音", "快手", "QQ 空间", "微博", "小红书", "知乎", "TikTok", "YouTube", "Instagram", "X / Twitter"],
+    "default": [],
+    "profile": true,
+    "reload": "hot"
+  },
+  "preferred_size_mib": {
+    "type": "int",
+    "description": "会话发送大小偏好（MiB）",
+    "hint": "0 使用全局上限，只能收紧。",
+    "default": 0,
+    "slider": {"min": 0, "max": 100, "step": 1},
+    "profile": true,
+    "reload": "hot"
+  },
+  "preferred_duration_seconds": {
+    "type": "int",
+    "description": "会话时长偏好（秒）",
+    "hint": "0 使用全局上限，只能收紧。",
+    "default": 0,
+    "slider": {"min": 0, "max": 3600, "step": 1},
+    "profile": true,
+    "reload": "hot"
+  },
+  "max_links": {
+    "type": "int",
+    "description": "每条消息最多解析的不同作品数",
+    "hint": "按出现顺序逐条处理，禁用平台和重复链接不占名额。",
+    "default": 1,
+    "slider": {"min": 1, "max": 3, "step": 1},
+    "reload": "hot"
   },
   "delivery": {
     "type": "string",

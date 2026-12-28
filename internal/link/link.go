@@ -4,6 +4,7 @@ package link
 import (
 	"errors"
 	"fmt"
+	"iter"
 	"net/url"
 	"regexp"
 	"slices"
@@ -85,34 +86,49 @@ const (
 	acfunPrefix    = "https://www.acfun.cn/v/"
 )
 
-var (
-	urlPattern = regexp.MustCompile(`(?i)https?://[^\s<>"'\x{3000}，。！？；、（）【】]+`)
-	idPattern  = regexp.MustCompile(`(?i)\b(BV[0-9A-Za-z]{10}|av[0-9]+|ac[0-9]+)\b(?:[?&]p=[0-9]+)?`)
-)
+var candidatePattern = regexp.MustCompile(`(?i)https?://[^\s<>"'\x{3000}，。！？；、（）【】]+|\b(BV[0-9A-Za-z]{10}|av[0-9]+|ac[0-9]+)\b(?:[?&]p=[0-9]+)?`)
 
-// Find 按正文中网址、独立视频编号的顺序，返回 match 接受的第一个链接。
+// Find 按原文位置匹配网址和独立视频编号，不重复提取网址内的编号。
 func Find[T any](text string, match func(string) (T, bool)) (T, bool) {
-	for _, raw := range urlPattern.FindAllString(text, maxURLs) {
-		raw = strings.TrimRight(raw, ").,;!?]}")
-		if l, ok := match(raw); ok {
-			return l, true
-		}
-	}
-	for _, id := range idPattern.FindAllString(urlPattern.ReplaceAllString(text, " "), maxIDs) {
-		prefix := bilibiliPrefix
-		if strings.EqualFold(id[:2], "ac") {
-			prefix = acfunPrefix
-		}
-		id = strings.ToUpper(id[:2]) + id[2:]
-		if strings.HasPrefix(id, "AC") || strings.HasPrefix(id, "AV") {
-			id = strings.ToLower(id[:2]) + id[2:]
-		}
-		if l, ok := match(prefix + id); ok {
-			return l, true
+	for raw := range Candidates(text) {
+		if item, ok := match(raw); ok {
+			return item, true
 		}
 	}
 	var zero T
 	return zero, false
+}
+
+// Candidates 按正文出现顺序枚举有限个候选，独立编号转换成规范网址。
+func Candidates(text string) iter.Seq[string] {
+	return func(yield func(string) bool) {
+		urls, ids := 0, 0
+		for _, raw := range candidatePattern.FindAllString(text, maxURLs+maxIDs) {
+			if strings.EqualFold(raw[:2], "ht") {
+				urls++
+				if urls > maxURLs {
+					continue
+				}
+				raw = strings.TrimRight(raw, ").,;!?]}")
+			} else {
+				ids++
+				if ids > maxIDs {
+					continue
+				}
+				prefix := bilibiliPrefix
+				kind := strings.ToLower(raw[:2])
+				if kind == "ac" {
+					prefix = acfunPrefix
+				} else if kind == "bv" {
+					kind = "BV"
+				}
+				raw = prefix + kind + raw[2:]
+			}
+			if !yield(raw) {
+				return
+			}
+		}
+	}
 }
 
 // URL 只接受无用户信息和显式端口的 HTTP(S) 链接，统一为 HTTPS 并移除片段。

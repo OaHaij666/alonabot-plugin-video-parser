@@ -7,6 +7,7 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/link"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/parser"
 )
 
@@ -22,46 +23,66 @@ const (
 var containerFields = []string{"meta", "detail_1", "news", "video", "detail", "share", "content", "data"}
 var urlFields = []string{"jumpUrl", "jump_url", "qqdocurl", "shortUrl", "short_url", "url", "webUrl", "web_url", "link", "pcUrl", "pc_url"}
 
-// Find 按消息段顺序查找链接，同一文本段先查正文再查隐藏链接。
-func Find(factory *parser.Factory, chain message.Chain) (parser.Match, bool) {
-	for _, segment := range chain {
-		switch segment := segment.(type) {
-		case message.TextSegment:
-			if item, ok := factory.FindResolvable(segment.Text); ok {
-				return item, true
-			}
-			for _, entity := range segment.Entities {
-				if entity.Type != message.EntityTextLink {
-					continue
-				}
-				if item, ok := factory.ResolvableURL(entity.URL); ok {
-					return item, true
-				}
-			}
-		case message.MarkdownSegment:
-			if item, ok := factory.FindResolvable(segment.Content); ok {
-				return item, true
-			}
-		case message.ExtensionSegment:
-			if item, ok := shareLink(factory, segment); ok {
-				return item, true
+// Select 按消息段顺序选择允许解析的不同作品，正文先于隐藏链接，每张分享卡片至多贡献一个作品。
+func Select(factory *parser.Factory, chain message.Chain, limit int, allowed func(string) bool) []parser.Match {
+	var items []parser.Match
+	seen := map[string]bool{}
+	match := func(raw string) (parser.Match, bool) {
+		item, ok := factory.ResolvableURL(raw)
+		if !ok || !allowed(item.Platform) {
+			return parser.Match{}, false
+		}
+		key := item.Key()
+		if seen[key] {
+			return parser.Match{}, false
+		}
+		seen[key] = true
+		items = append(items, item)
+		return item, true
+	}
+	addText := func(text string) {
+		for raw := range link.Candidates(text) {
+			match(raw)
+			if len(items) >= limit {
+				break
 			}
 		}
 	}
-	return parser.Match{}, false
+	for _, segment := range chain {
+		if len(items) >= limit {
+			break
+		}
+		switch segment := segment.(type) {
+		case message.TextSegment:
+			addText(segment.Text)
+			for _, entity := range segment.Entities {
+				if len(items) >= limit {
+					break
+				}
+				if entity.Type == message.EntityTextLink {
+					match(entity.URL)
+				}
+			}
+		case message.MarkdownSegment:
+			addText(segment.Content)
+		case message.ExtensionSegment:
+			shareLink(match, segment)
+		}
+	}
+	return items
 }
 
 // shareLink 仅解析支持的 OneBot 扩展，忽略超出大小限制的卡片。
-func shareLink(factory *parser.Factory, ext message.ExtensionSegment) (parser.Match, bool) {
+func shareLink(match func(string) (parser.Match, bool), ext message.ExtensionSegment) (parser.Match, bool) {
 	if ext.AdapterID != oneBotAdapter || ext.Version != shareVersion || len(ext.PayloadJSON) > maxShareJSON ||
 		(ext.Name != jsonCard && ext.Name != shareCard) {
 		return parser.Match{}, false
 	}
-	return linkInShareJSON(factory, json.RawMessage(ext.PayloadJSON), 0)
+	return linkInShareJSON(match, json.RawMessage(ext.PayloadJSON), 0)
 }
 
 // linkInShareJSON 按固定顺序检查卡片字段，兼容内层 JSON 被转义的消息。
-func linkInShareJSON(factory *parser.Factory, raw json.RawMessage, depth int) (parser.Match, bool) {
+func linkInShareJSON(match func(string) (parser.Match, bool), raw json.RawMessage, depth int) (parser.Match, bool) {
 	if depth >= maxShareDepth {
 		return parser.Match{}, false
 	}
@@ -70,13 +91,13 @@ func linkInShareJSON(factory *parser.Factory, raw json.RawMessage, depth int) (p
 		for _, key := range urlFields {
 			var candidate string
 			if json.Unmarshal(object[key], &candidate) == nil {
-				if item, ok := factory.ResolvableURL(strings.TrimSpace(candidate)); ok {
+				if item, ok := match(strings.TrimSpace(candidate)); ok {
 					return item, true
 				}
 			}
 		}
 		for _, key := range containerFields {
-			if item, ok := linkInShareJSON(factory, object[key], depth+1); ok {
+			if item, ok := linkInShareJSON(match, object[key], depth+1); ok {
 				return item, true
 			}
 		}
@@ -84,7 +105,7 @@ func linkInShareJSON(factory *parser.Factory, raw json.RawMessage, depth int) (p
 	}
 	var text string
 	if json.Unmarshal(raw, &text) == nil && strings.HasPrefix(strings.TrimSpace(text), "{") {
-		return linkInShareJSON(factory, json.RawMessage(text), depth+1)
+		return linkInShareJSON(match, json.RawMessage(text), depth+1)
 	}
 	return parser.Match{}, false
 }

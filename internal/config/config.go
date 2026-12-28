@@ -4,6 +4,7 @@ package config
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 
@@ -21,18 +22,22 @@ const (
 
 // Config 保存一次绑定的有效配置，包含当前会话的发送方式。
 type Config struct {
-	AutoParse          bool
-	Delivery           string
-	Quality            string
-	CompressOversize   bool
-	MaxInputMiB        int64 `config:"max_input_mib"`
-	MaxSizeMiB         int64 `config:"max_size_mib"`
-	MaxDurationSeconds int64
-	TimeoutSeconds     int
-	DedupSeconds       int
-	MaxConcurrent      int
-	Networks           []sdkconfig.Template
-	Parsers            []sdkconfig.Template
+	AutoParse                bool
+	DisabledPlatforms        []string
+	PreferredSizeMiB         int64 `config:"preferred_size_mib"`
+	PreferredDurationSeconds int64
+	MaxLinks                 int
+	Delivery                 string
+	Quality                  string
+	CompressOversize         bool
+	MaxInputMiB              int64 `config:"max_input_mib"`
+	MaxSizeMiB               int64 `config:"max_size_mib"`
+	MaxDurationSeconds       int64
+	TimeoutSeconds           int
+	DedupSeconds             int
+	MaxConcurrent            int
+	Networks                 []sdkconfig.Template
+	Parsers                  []sdkconfig.Template
 }
 
 // Register 在启动和热更新时检查基础配置，拒绝无效网络策略和客户端凭证。
@@ -82,6 +87,9 @@ func Register(p *sdk.Plugin, factory *parser.Factory) {
 	p.OnConfigChanged(func(_ context.Context, change sdkconfig.Change) error { return check(change.New) })
 }
 
+// Allowed 只检查当前配置的禁用列表，整体开关由会话层决定。
+func (v Config) Allowed(platform string) bool { return !slices.Contains(v.DisabledPlatforms, platform) }
+
 // Options 固定首条匹配的服务和网络设置，客户端凭证留在配置层。
 func (v Config) Options(platform string) (video.Options, error) {
 	var service struct{ Endpoint, Token, Route string }
@@ -101,14 +109,21 @@ func (v Config) Options(platform string) (video.Options, error) {
 	if err != nil {
 		return video.Options{}, err
 	}
-	limits := video.Limits{Bytes: v.MaxSizeMiB * bytesPerMiB, Duration: time.Duration(v.MaxDurationSeconds) * time.Second}
+	size, duration := v.MaxSizeMiB, v.MaxDurationSeconds
+	if v.PreferredSizeMiB > 0 {
+		size = min(size, v.PreferredSizeMiB)
+	}
+	if v.PreferredDurationSeconds > 0 {
+		duration = min(duration, v.PreferredDurationSeconds)
+	}
+	limits := video.Limits{Bytes: size * bytesPerMiB, Duration: time.Duration(duration) * time.Second}
 	if v.Quality != "" && v.Quality != "auto" {
 		limits.Quality, err = strconv.Atoi(v.Quality)
 		if err != nil {
 			return video.Options{}, fmt.Errorf("invalid quality preference")
 		}
 	}
-	if v.CompressOversize && v.MaxInputMiB > v.MaxSizeMiB && v.MaxInputMiB <= 200 {
+	if v.CompressOversize && v.MaxInputMiB > size && v.MaxInputMiB <= 200 {
 		limits.InputBytes = v.MaxInputMiB * bytesPerMiB
 	}
 	return video.Options{
