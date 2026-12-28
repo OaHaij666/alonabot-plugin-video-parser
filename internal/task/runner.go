@@ -9,12 +9,15 @@ import (
 
 	"github.com/AlonaBot/AlonaBot/sdk"
 	"github.com/AlonaBot/AlonaBot/sdk/errcode"
+	"github.com/AlonaBot/AlonaBot/sdk/permission"
 
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/config"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/delivery"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/diagnostic"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/exception"
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/link"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/parser"
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/parser/bilibili"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/video"
 )
 
@@ -49,6 +52,19 @@ type request struct {
 	timeout, window time.Duration
 	maxConcurrent   int
 	deliveryMode    string
+}
+
+// parse 仅在执行 B 站管理员私聊任务时读取配置视图中的凭证，不把它写入任务参数。
+func (job request) parse(ctx context.Context, c *sdk.ContinuationContext, dir string, claim func(link.Link) bool) (video.File, error) {
+	item := job.item
+	if p, ok := item.Parser.(*bilibili.Parser); ok {
+		var session string
+		if c.IsPrivate() && c.Has(permission.Admin) {
+			session = config.BilibiliSession(c.Config())
+		}
+		return p.ParseWithSession(ctx, item.Link, dir, job.options, session, claim)
+	}
+	return item.Parser.Parse(ctx, item.Link, dir, job.options)
 }
 
 // process 在任务目录中下载并回发视频，返回时释放并发名额并清理临时文件。
@@ -90,7 +106,14 @@ func (p *Runner) process(c *sdk.ContinuationContext, job request) error {
 
 	ctx, cancel := context.WithTimeout(trace, job.timeout)
 	defer cancel()
-	file, err := item.Parser.Parse(ctx, item.Link, dir, job.options)
+	file, err := job.parse(ctx, c, dir, func(original link.Link) bool {
+		canonical := jobKey{key.instance, key.session, original.Key()}
+		if !p.jobs.rekey(key, canonical, time.Now()) {
+			return false
+		}
+		key = canonical
+		return true
+	})
 	reason := video.Reason(err)
 	if err != nil && ctx.Err() != nil {
 		reason = diagnostic.Reason(ctx.Err())

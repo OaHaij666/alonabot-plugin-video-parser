@@ -131,6 +131,13 @@
       }
     }
   },
+  "bilibili_sessdata": {
+    "type": "string",
+    "secret": true,
+    "description": "B 站 SESSDATA",
+    "hint": "填自己的 SESSDATA 值，不要粘贴完整 Cookie。留空使用游客；管理员也可私聊扫码。登录态仅用于管理员私聊的原生解析。",
+    "reload": "hot"
+  },
   "parsers": {
     "type": "template_list",
     "description": "解析器设置",
@@ -141,12 +148,6 @@
       "bilibili": {
         "name": "哔哩哔哩",
         "items": {
-          "credential": {
-            "type": "text",
-            "secret": true,
-            "description": "客户端凭证",
-            "hint": "仅在首条 B 站配置中粘贴包含 access_token 的用户客户端令牌 JSON。当前使用游客解析。"
-          },
           "route": {
             "type": "string",
             "description": "网络策略",
