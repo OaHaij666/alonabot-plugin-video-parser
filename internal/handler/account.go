@@ -42,7 +42,7 @@ func (p *handler) login(c *sdk.CommandContext, args loginArgs) error {
 		}
 		return c.Reply(account.LoginHint())
 	}
-	var cfg config.Values
+	var cfg config.Config
 	if err := c.Config().Bind(&cfg); err != nil {
 		return err
 	}
@@ -54,7 +54,7 @@ func (p *handler) login(c *sdk.CommandContext, args loginArgs) error {
 }
 
 // accountStatus 按注册顺序列出具备凭证管理能力的平台。
-func (p *handler) accountStatus(cfg config.Values) (string, error) {
+func (p *handler) accountStatus(cfg config.Config) (string, error) {
 	var lines []string
 	for _, platform := range p.factory.Parsers() {
 		account, ok := platform.(parser.CredentialParser)
@@ -82,7 +82,7 @@ func (p *handler) logout(c *sdk.CommandContext, args logoutArgs) error {
 	}
 
 	// 2. 区分配置冲突、未填写和生效后同步失败。
-	cleared, err := config.ClearCredential(c, p.plugin, account)
+	cleared, err := config.ClearCredential(p.plugin, account)
 	if err != nil && cleared {
 		return c.Reply("已清除 " + account.DisplayName() + " 客户端凭证，但配置文件同步失败。")
 	}

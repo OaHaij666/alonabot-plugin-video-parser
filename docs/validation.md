@@ -2,7 +2,7 @@
 
 ## 本地验证
 
-使用 Go 1.27.5。`go.mod` 已固定到 [AlonaBot #566](https://github.com/AlonaBot/AlonaBot/pull/566) 的 SDK 修订 `51df12d5ef87`，可独立构建。请将配套的 `alonabot` 加入 `PATH`，在插件根目录执行以下命令。
+使用 Go 1.27.5。`go.mod` 已固定到 [AlonaBot #566](https://github.com/AlonaBot/AlonaBot/pull/566) 的 SDK 修订 `8b2bb2b0b23c`，可独立构建。请将配套的 `alonabot` 加入 `PATH`，在插件根目录执行以下命令。
 
 ```fish
 go vet ./...

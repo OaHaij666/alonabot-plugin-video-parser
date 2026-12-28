@@ -42,7 +42,7 @@ func Register(plugin *sdk.Plugin, factory *parser.Factory) {
 		}
 
 		// 2. 绑定当前会话的有效配置，再应用会话开关。
-		var cfg config.Values
+		var cfg config.Config
 		if err := c.Config().Bind(&cfg); err != nil {
 			return err
 		}

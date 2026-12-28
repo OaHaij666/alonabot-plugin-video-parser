@@ -4,7 +4,7 @@
 
 ## 安装
 
-把 `yt-dlp`、`ffmpeg` 和 `ffprobe` 加入 Core 的 `PATH`，在 WebUI 上传并启用插件包。QQ 可使用官方 OneBot 11 适配器。当前开发版需要提供 `ConfigSnapshot` 和 `UpdateConfig` 的配套 Core 与 SDK，构建方法见[验证说明](docs/validation.md)。
+把 `yt-dlp`、`ffmpeg` 和 `ffprobe` 加入 Core 的 `PATH`，在 WebUI 上传并启用插件包。QQ 可使用官方 OneBot 11 适配器。当前开发版需要提供 `p.UpdateConfig(cfg)` 的配套 Core 与 SDK，构建方法见[验证说明](docs/validation.md)。
 
 ## 管理员命令
 

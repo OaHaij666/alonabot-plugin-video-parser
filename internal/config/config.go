@@ -1,4 +1,4 @@
-// Package config 绑定插件配置，校验平台模板并按修订号写回凭证变更。
+// Package config 绑定插件配置，校验平台模板并写回凭证变更。
 package config
 
 import (
@@ -14,15 +14,13 @@ import (
 )
 
 const (
-	parsersKey    = "parsers"
-	endpointKey   = "endpoint"
 	credentialKey = "credential"
 	bytesPerMiB   = 1 << 20
 	fileDelivery  = "file"
 )
 
-// Values 保存一次绑定的有效配置，包含当前会话的发送方式。
-type Values struct {
+// Config 保存一次绑定的有效配置，包含当前会话的发送方式。
+type Config struct {
 	AutoParse          bool
 	Delivery           string
 	MaxSizeMiB         int64 `config:"max_size_mib"`
@@ -38,7 +36,7 @@ type Values struct {
 // Register 在启动和热更新时检查基础配置，拒绝重复或无效的客户端凭证。
 func Register(p *sdk.Plugin, factory *parser.Factory) {
 	check := func(view sdkconfig.Config) error {
-		var cfg Values
+		var cfg Config
 		if err := view.Bind(&cfg); err != nil {
 			return err
 		}
@@ -71,10 +69,10 @@ func Register(p *sdk.Plugin, factory *parser.Factory) {
 }
 
 // AsFile 指示当前会话是否要求以附件发送视频。
-func (v Values) AsFile() bool { return v.Delivery == fileDelivery }
+func (v Config) AsFile() bool { return v.Delivery == fileDelivery }
 
 // Options 仅提取首条匹配的服务配置，客户端凭证留在配置层。
-func (v Values) Options(platform string) (video.Options, error) {
+func (v Config) Options(platform string) (video.Options, error) {
 	var service struct{ Endpoint, Token string }
 	for _, row := range v.Parsers {
 		if row.Key() == platform {

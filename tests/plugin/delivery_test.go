@@ -42,7 +42,7 @@ func TestDeliveryRetriesAfterRejectionAndCoolsDownAfterSuccess(t *testing.T) {
 			var runner task.Runner
 			// 用无链接消息单独触发任务，避免生产监听器同时下载。
 			p.OnMessage().ID("test.delivery").Handle(func(c *sdk.MessageContext, _ *message.CreatedPayload) error {
-				var cfg config.Values
+				var cfg config.Config
 				if err := c.Config().Bind(&cfg); err != nil {
 					return err
 				}

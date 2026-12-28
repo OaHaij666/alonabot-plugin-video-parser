@@ -36,8 +36,8 @@ func TestAdminPermissionsAndCredentialRemoval(t *testing.T) {
 	h.Text(private, admin, "/解析器退出 B站").RequireReply(t, "已清除 B 站 客户端凭证。")
 	h.Text(private, admin, "/解析器登录").RequireReply(t, "B 站：未填写。")
 
-	// Core 按模板位置保留省略的密钥，退出后两条同名服务都应留在原位。
-	var cfg config.Values
+	// 退出后两条同名服务都应留在原位。
+	var cfg config.Config
 	if err := p.Config().Bind(&cfg); err != nil {
 		t.Fatal(err)
 	}

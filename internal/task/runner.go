@@ -23,7 +23,7 @@ const tempPrefix = "alonabot-video-"
 type Runner struct{ jobs jobGate }
 
 // Submit 仅向后台传递当前平台所需的选项，队列已满时跳过自动解析。
-func (p *Runner) Submit(c *sdk.MessageContext, item parser.Match, cfg config.Values) error {
+func (p *Runner) Submit(c *sdk.MessageContext, item parser.Match, cfg config.Config) error {
 	opts, err := cfg.Options(item.Platform)
 	if err != nil {
 		return err

@@ -3,7 +3,7 @@ module github.com/OaHaij666/alonabot-plugin-video-parser
 go 1.27.5
 
 require (
-	github.com/AlonaBot/AlonaBot v0.7.1-0.20261227161921-51df12d5ef87
+	github.com/AlonaBot/AlonaBot v0.7.1-0.20261228005646-8b2bb2b0b23c
 	golang.org/x/net v0.63.0
 )
 
