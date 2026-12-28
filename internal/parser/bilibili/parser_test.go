@@ -141,3 +141,39 @@ func TestBilibiliPageFallback(t *testing.T) {
 		})
 	}
 }
+
+func TestPartIdentity(t *testing.T) {
+	const raw = "https://www.bilibili.com/video/BV1et411b73Z"
+	p, first := biliLink(t, raw)
+	for _, url := range []string{raw + "/?p=1&spm_id_from=test", "https://m.bilibili.com/video/BV1et411b73Z?p=01"} {
+		_, same := biliLink(t, url)
+		if first.Key() != same.Key() {
+			t.Fatal("equivalent parts were not deduplicated")
+		}
+	}
+	_, second := biliLink(t, raw+"?p=2")
+	if first.Key() == second.Key() {
+		t.Fatal("different parts share a key")
+	}
+	for _, query := range []string{"?p=0", "?p=-1", "?p=word", "?p=1&p=2", "?p=99999999999999999999999"} {
+		u, _ := link.URL(raw + query)
+		if _, ok := p.Match(u); ok {
+			t.Errorf("invalid part accepted: %s", query)
+		}
+	}
+	_, short := biliLink(t, "https://b23.tv/example?p=1")
+	page, err := short.Page(second.URL)
+	if err != nil || page.Query().Get("p") != "1" {
+		t.Fatal("explicit part lost on redirect")
+	}
+}
+
+func TestCredentialExpiryIsNotAuthorization(t *testing.T) {
+	p := New()
+	for raw, want := range map[string]string{"": "未填写", `{"access_token":"fixture","expires_at":1}`: "已过期", `{"access_token":"fixture","expires_at":4102444800}`: "未验证", `{"access_token":"fixture","expires_in":3600}`: "未验证", `{"access_token":"fixture","expires_at":"bad"}`: "不可用"} {
+		status := p.CredentialStatus(raw)
+		if !strings.Contains(status, want) || strings.Contains(status, "fixture") {
+			t.Fatal("incorrect or sensitive credential status")
+		}
+	}
+}

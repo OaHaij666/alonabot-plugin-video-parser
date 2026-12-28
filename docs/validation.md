@@ -64,3 +64,11 @@ env VIDEO_TEST_PUBLIC=1 VIDEO_TEST_PLATFORMS=bilibili,instagram,twitter \
 - 每站默认采用插件预算（40 MiB、45 秒、视频时长 600 秒）。如需复测大文件，在命令中加 `VIDEO_TEST_MAX_MIB=120 VIDEO_TEST_TIMEOUT_SECONDS=75`（范围分别为 1–200、1–600）。这是测试专用预算，不能与默认结果混算。`-timeout` 是整轮测试的时限，扩大单站预算时相应调高。
 - `VIDEO_TEST_REPORT_DIR` 可指定空目录的绝对路径；省略时创建临时报告目录并打印路径。`report.json` 和 `report.md` 以平台、网络模式、DNS 和预算为比较依据。`elapsed_ms` 为单条解析下载耗时，不含独立的 ffprobe 复核。`failure_stage` 是与最终分类一致的最后一个失败阶段（无匹配时为 `parse`），`reason` 是最终分类；按 `failed_steps` 查看失败及回退顺序。成功文件的 `audio_codec=none` 表示未检测到音轨。
 - `missing` 表示没有样例，`recognition_only` 表示只支持识别，均不计为成功。`failed` 表示匹配、下载或复核失败，`success` 表示文件已通过验证。每条样例结束时清理下载文件；失败后仍继续运行其余平台并生成报告，最终测试返回非零状态。报告不包含原始地址、标题或凭证。
+
+## 公开分享边界复核（2026-12-29）
+
+- B 站公开合集 `BV1et411b73Z` 共 314 集。默认 40 MiB、45 秒直连实测 P284 与 P286 分别为 163.70、116.33 秒，对应公开详情的 164、117 秒，均为 H.264/AAC；越界 P315 未返回媒体。默认与显式 P1 使用同一去重键，其他分集独立。不同短链在展开前不推断为同一作品。
+- [B 站视频动态](https://t.bilibili.com/1282059312837951512)、[转发动态](https://t.bilibili.com/1280539199371477012)及[图文对照](https://t.bilibili.com/1282024399080259608)的公开列表能区分类型，但分享页没有作品编号，匿名详情返回 `-352`。不猜测目标，也不从推荐内容选择稿件。
+- [视频号分享](https://weixin.qq.com/sph/AuCZlx1A3C)和[图文对照](https://weixin.qq.com/sph/AKYKNxmZVb)均跳到官方预览页，匿名 HTML 内容相同。[小黑盒帖子](https://www.xiaoheihe.cn/app/bbs/link/187550351)和[分享链接](https://www.xiaoheihe.cn/bbs/post_share?link_id=31607282a342)也只返回相同的页面框架。未取得可验证的直链，保留仅识别行为，不推断浏览器渲染后的结果。样例来自[参考项目的公开测试清单](https://github.com/Zhalstar/astrbot_plugin_parser/blob/cbac0fe4263b4b1df3fa63ad71df9d357dd028a3/tests/parsers/cases.toml)。
+
+B 站客户端凭证仅作本地状态检查。可选 `expires_at` 为 Unix 秒；过期时明确提示，未过期也不等于已验证。仅有 `expires_in` 时不猜测签发时间。不向平台发送凭证，始终使用游客解析，退出仅清除本地配置，不代表服务端撤销。

@@ -109,3 +109,16 @@ func TestShortLinkRejectsOtherPlatform(t *testing.T) {
 		t.Fatal("accepted cross-platform redirect")
 	}
 }
+
+func TestPublicShareShellsRemainRecognitionOnly(t *testing.T) {
+	f := NewFactory()
+	for _, raw := range []string{"https://weixin.qq.com/sph/AuCZlx1A3C", "https://channels.weixin.qq.com/finder-preview/pages/sph?id=AKYKNxmZVb", "https://www.xiaoheihe.cn/app/bbs/link/187550351", "https://www.xiaoheihe.cn/bbs/post_share?link_id=31607282a342"} {
+		p, _, err := f.GetByURL(raw)
+		if err != nil || p.CanResolve() {
+			t.Fatal("public share shell must remain recognition only")
+		}
+		if _, ok := f.ResolvableURL(raw); ok {
+			t.Fatal("share shell triggered a download")
+		}
+	}
+}
