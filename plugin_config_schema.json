@@ -168,10 +168,25 @@
       }
     }
   },
+  "show_summary": {
+    "type": "bool",
+    "description": "媒体确认送达后附上文字摘要",
+    "hint": "仅使用现有标题、作者和时长。摘要单独发送，失败不重发媒体。",
+    "default": false,
+    "profile": true,
+    "reload": "hot"
+  },
+  "resolver_fallback": {
+    "type": "bool",
+    "description": "按顺序尝试同平台的备用解析服务",
+    "hint": "开启后，分享链接可能发送到最多三个配置的服务。仅填写可信地址。网络策略和客户端凭证仍以首条为准。",
+    "default": false,
+    "reload": "hot"
+  },
   "parsers": {
     "type": "template_list",
     "description": "解析器设置",
-    "hint": "同一平台使用第一条配置。未添加的平台使用默认设置。",
+    "hint": "同一平台默认使用第一条配置。未添加的平台使用默认设置。",
     "reload": "hot",
     "default": [],
     "templates": {

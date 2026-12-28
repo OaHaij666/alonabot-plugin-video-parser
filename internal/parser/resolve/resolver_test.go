@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/bytelimit"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/diagnostic"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/exception"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/link"
@@ -106,5 +107,54 @@ func TestDownloadBudgetStopsFallback(t *testing.T) {
 	}
 	if !Terminal(video.ErrDownloadBudget) || exception.Fetch(t.Context(), video.ErrDownloadBudget) != exception.Timeout {
 		t.Fatal("exhausted download budget must stop retries and preserve the timeout hint")
+	}
+}
+
+func TestResolverSequence(t *testing.T) {
+	for _, mode := range []string{"cancel", "oversize", "fallback"} {
+		t.Run(mode, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			u, _ := link.URL("https://www.bilibili.com/video/av1")
+			a := Request{Ctx: ctx, Item: link.Link{Platform: "bilibili", URL: u}, Opts: video.Options{Endpoint: "https://a.example", Token: "one", Backups: []video.Resolver{{Endpoint: "https://b.example", Token: "two"}, {Endpoint: "https://c.example"}, {Endpoint: "https://never.example"}}, Limits: video.Limits{Bytes: 10, Duration: time.Minute}}}
+			var calls []string
+			a.Client = &http.Client{Transport: resolverTransport(func(r *http.Request) (*http.Response, error) {
+				host := r.URL.Hostname()
+				calls = append(calls, host)
+				if r.Header.Get("Authorization") != map[string]string{"a.example": "Bearer one", "b.example": "Bearer two"}[host] {
+					t.Fatal("cross-service authorization")
+				}
+				if host == "a.example" && mode == "cancel" {
+					cancel()
+				}
+				if host == "b.example" {
+					return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"title":"discard","video_url":"https://cdn.example/v"}`))}, nil
+				}
+				if host == "cdn.example" && mode == "oversize" {
+					return &http.Response{StatusCode: 200, ContentLength: 11, Body: http.NoBody}, nil
+				}
+				return &http.Response{StatusCode: 503, Body: http.NoBody}, nil
+			})}
+			_, err := a.Resolve(func(r *Request) (video.File, error) {
+				calls = append(calls, "native")
+				if r.Info.Title != "" {
+					t.Fatal("failed resolver leaked metadata")
+				}
+				return video.File{}, nil
+			})
+			want := "a.example,b.example,cdn.example,c.example,native"
+			var cause error
+			if mode == "cancel" {
+				want = "a.example"
+				cause = context.Canceled
+			}
+			if mode == "oversize" {
+				want = "a.example,b.example,cdn.example"
+				cause = bytelimit.ErrTooLarge
+			}
+			if strings.Join(calls, ",") != want || !errors.Is(err, cause) {
+				t.Fatalf("calls=%v err=%v", calls, err)
+			}
+		})
 	}
 }

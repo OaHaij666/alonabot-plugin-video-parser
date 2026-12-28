@@ -174,3 +174,22 @@ func TestVideoFallback(t *testing.T) {
 		})
 	}
 }
+
+func TestSummaryRejectionKeepsCooldown(t *testing.T) {
+	p := deliveryPlugin(t)
+	behavior := plugintest.Behavior{Send: func(_ context.Context, call plugintest.Call) (*message.SendResult, *errcode.Error) {
+		if call.Chain.Text() == "时长：1秒" {
+			return &message.SendResult{Status: message.SendRejected, Session: call.To, PartResults: []message.PartResult{{SegmentIndexes: []uint32{0}, Status: message.PartRejected}}}, nil
+		}
+		return call.SendResult, nil
+	}}
+	h := plugintest.New(t).Plugin(p).Operations(behavior).Config(p, `{"show_summary":true}`).Start()
+	send := func() plugintest.Result {
+		return h.Text(plugintest.Group("room"), plugintest.User{ID: "member"}, "fixture")
+	}
+	first := send()
+	if len(first.Sends) != 2 || len(first.Sends[0].Media) != 1 || first.Sends[1].Text() != "时长：1秒" {
+		t.Fatal("summary did not follow accepted media")
+	}
+	send().RequireReply(t, "该视频正在处理，或刚在这个会话里处理过。")
+}

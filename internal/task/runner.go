@@ -182,5 +182,12 @@ func (p *Runner) process(c *sdk.ContinuationContext, job request, key jobKey) er
 	if hint != "" {
 		return fail(hint)
 	}
+	// 只有明确送达才发送可选摘要。摘要失败不撤销已有冷却，也不重新投递媒体。
+	if hold && job.options.ShowSummary && ctx.Err() == nil {
+		if text := delivery.Summary(file.Info); text != "" {
+			start := time.Now()
+			diagnostic.Record(ctx, "summary", start, diagnostic.Reason(c.Reply(text)))
+		}
+	}
 	return nil
 }

@@ -38,6 +38,8 @@ type Config struct {
 	MaxConcurrent            int
 	Networks                 []sdkconfig.Template
 	Parsers                  []sdkconfig.Template
+	ShowSummary              bool
+	ResolverFallback         bool
 }
 
 // Register 在启动和热更新时检查基础配置，拒绝无效网络策略和客户端凭证。
@@ -93,11 +95,33 @@ func (v Config) Allowed(platform string) bool { return !slices.Contains(v.Disabl
 // Options 固定首条匹配的服务和网络设置，客户端凭证留在配置层。
 func (v Config) Options(platform string) (video.Options, error) {
 	var service struct{ Endpoint, Token, Route string }
+	var backups []video.Resolver
+	first := true
 	for _, row := range v.Parsers {
-		if row.Key() == platform {
-			if err := row.Bind(&service); err != nil {
-				return video.Options{}, err
+		if row.Key() != platform {
+			continue
+		}
+		var fields struct{ Endpoint, Token, Route string }
+		if err := row.Bind(&fields); err != nil {
+			return video.Options{}, err
+		}
+		if first {
+			service = fields
+			first = false
+			if !v.ResolverFallback {
+				break
 			}
+			continue
+		}
+		if fields.Endpoint == "" {
+			continue
+		}
+		if service.Endpoint == "" {
+			service.Endpoint, service.Token = fields.Endpoint, fields.Token
+			continue
+		}
+		backups = append(backups, video.Resolver{Endpoint: fields.Endpoint, Token: fields.Token})
+		if len(backups) == video.MaxResolvers-1 {
 			break
 		}
 	}
@@ -129,6 +153,6 @@ func (v Config) Options(platform string) (video.Options, error) {
 	return video.Options{
 		Limits:   limits,
 		Network:  selected,
-		Endpoint: service.Endpoint, Token: service.Token,
+		Endpoint: service.Endpoint, Token: service.Token, Backups: backups, ShowSummary: v.ShowSummary,
 	}, nil
 }

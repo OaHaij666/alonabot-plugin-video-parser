@@ -75,12 +75,20 @@ type Limits struct {
 	Duration   time.Duration
 }
 
-// Options 汇总当前请求的下载限制、网络设置和首条匹配的平台配置。
+// Resolver 将一个服务的地址与凭证绑定，禁止从其他行继承令牌。
+type Resolver struct{ Endpoint, Token string }
+
+// MaxResolvers 限制每条作品可发送到的外部服务数量。
+const MaxResolvers = 3
+
+// Options 保存任务提交时的取件和发送策略快照。
 type Options struct {
-	Limits   Limits
-	Network  network.Options
-	Endpoint string
-	Token    string // 仅发送给外部解析服务的令牌。
+	Limits      Limits
+	Network     network.Options
+	Endpoint    string
+	Token       string // 仅发送给首个解析服务。
+	Backups     []Resolver
+	ShowSummary bool
 }
 
 // Info 保存已取得的视频信息，解析失败时可能只有来源网址。
