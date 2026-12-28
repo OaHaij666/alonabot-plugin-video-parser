@@ -5,6 +5,27 @@ import (
 	"time"
 )
 
+func TestDynamicAndOriginalShareJobGate(t *testing.T) {
+	var gate jobGate
+	now := time.Now()
+	dynamic := jobKey{"qq", "room", "dynamic:1"}
+	original := jobKey{"qq", "room", "bv123:1"}
+	if gate.start(dynamic, 1, now) != jobStarted || !gate.rekey(dynamic, original, now) {
+		t.Fatal("动态应复用自己的名额切换到稿件键")
+	}
+	if gate.start(original, 1, now) != jobDuplicate {
+		t.Fatal("原稿件应处于在途状态")
+	}
+	gate.finish(original, time.Minute)
+	if gate.start(dynamic, 1, now) != jobStarted || gate.rekey(dynamic, original, now) {
+		t.Fatal("动态不能绕过原稿件冷却")
+	}
+	gate.finish(dynamic, 0)
+	if gate.start(original, 1, now.Add(2*time.Minute)) != jobStarted {
+		t.Fatal("冷却结束后应可重试")
+	}
+}
+
 func TestJobGate(t *testing.T) {
 	var gate jobGate
 	now := time.Now()

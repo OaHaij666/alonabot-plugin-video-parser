@@ -7,7 +7,6 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/message"
 	"github.com/AlonaBot/AlonaBot/sdk/permission"
 
-	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/config"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/exception"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/parser"
 )
@@ -17,7 +16,7 @@ type args struct {
 }
 
 // Register 注册仅管理员可用的“解析器退出”命令。
-func Register(plugin *sdk.Plugin, factory *parser.Factory) {
+func Register(plugin *sdk.Plugin, factory *parser.Factory, clear func() (canceled, cleared bool, err error)) {
 	plugin.Command("解析器退出").
 		Permission(permission.Admin).
 		Description("私聊清除指定平台的登录凭证").
@@ -32,7 +31,7 @@ func Register(plugin *sdk.Plugin, factory *parser.Factory) {
 			}
 
 			// 2. 区分配置冲突、未填写和生效后同步失败。
-			cleared, err := config.ClearCredential(plugin, account)
+			canceled, cleared, err := clear()
 			if err != nil && cleared {
 				return c.Reply(exception.CredentialSyncFailed(account.DisplayName()))
 			}
@@ -40,11 +39,15 @@ func Register(plugin *sdk.Plugin, factory *parser.Factory) {
 				return c.Reply(exception.ConfigConflict)
 			}
 			if err != nil {
-				return err
+				return c.Reply("无法清除 B 站 SESSDATA，请检查管理端配置后重试。")
 			}
-			if !cleared {
-				return c.Reply(exception.CredentialMissing(account.DisplayName()))
+			switch {
+			case cleared:
+				return c.Reply("已清除 B 站 SESSDATA，恢复游客模式。")
+			case canceled:
+				return c.Reply("已取消 B 站扫码登录，仍使用游客模式。")
+			default:
+				return c.Reply("B 站未保存 SESSDATA，正在使用游客模式。")
 			}
-			return c.Reply("已清除 " + account.DisplayName() + " 客户端凭证。")
 		})
 }

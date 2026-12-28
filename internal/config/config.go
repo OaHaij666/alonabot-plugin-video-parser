@@ -14,10 +14,7 @@ import (
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/video"
 )
 
-const (
-	credentialKey = "credential"
-	bytesPerMiB   = 1 << 20
-)
+const bytesPerMiB = 1 << 20
 
 // Config 保存一次绑定的有效配置，包含当前会话的发送方式。
 type Config struct {
@@ -47,10 +44,11 @@ func Register(p *sdk.Plugin, factory *parser.Factory) {
 		if err != nil {
 			return err
 		}
-		seen := make(map[string]bool)
+		if err := factory.GetCredentialParser("bilibili").ValidateCredential(BilibiliSession(view)); err != nil {
+			return err
+		}
 		for _, entry := range cfg.Parsers {
-			platform, err := factory.GetByName(entry.Key())
-			if err != nil {
+			if _, err := factory.GetByName(entry.Key()); err != nil {
 				return err
 			}
 			var fields struct{ Route string }
@@ -59,21 +57,6 @@ func Register(p *sdk.Plugin, factory *parser.Factory) {
 			}
 			if _, err := routes.lookup(fields.Route); err != nil {
 				return fmt.Errorf("%s: %w", entry.Key(), err)
-			}
-			account, ok := platform.(parser.CredentialParser)
-			if !ok {
-				continue
-			}
-			raw, err := bindCredential(entry)
-			if err != nil {
-				return err
-			}
-			if seen[entry.Key()] && raw != "" {
-				return fmt.Errorf("请只在第一条 %s 配置中填写客户端凭证", account.DisplayName())
-			}
-			seen[entry.Key()] = true
-			if err := account.ValidateCredential(raw); err != nil {
-				return err
 			}
 		}
 		return nil

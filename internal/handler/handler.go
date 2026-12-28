@@ -15,6 +15,6 @@ import (
 func Register(plugin *sdk.Plugin, factory *parser.Factory) {
 	enable.Register(plugin)
 	disable.Register(plugin)
-	login.Register(plugin, factory)
-	logout.Register(plugin, factory)
+	loginFlow := login.Register(plugin, factory)
+	logout.Register(plugin, factory, loginFlow.Clear)
 }

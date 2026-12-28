@@ -1,4 +1,4 @@
-// Package bilibili 通过游客接口查询 B 站稿件和分 P 的播放地址。
+// Package bilibili 查询 B 站稿件和分 P 的播放地址，并支持管理员主动登录。
 package bilibili
 
 import (
@@ -21,10 +21,15 @@ import (
 
 // Download 按分 P 下载公开的 HTML5 视频。调用方须提供仅允许访问公网且会检查重定向的客户端，并负责清理 dir。
 func Download(ctx context.Context, client *http.Client, file video.File, canonicalURL, dir string, limits video.Limits) (video.File, error) {
+	return download(ctx, client, file, canonicalURL, dir, limits, "")
+}
+
+// download 复用游客流程，只有播放地址接口可收到经过校验的会话值。
+func download(ctx context.Context, client *http.Client, file video.File, canonicalURL, dir string, limits video.Limits, session string) (video.File, error) {
 	// 1. 从规范化链接提取稿件编号和分 P 序号。
 	ctx, cancel := context.WithTimeout(ctx, publicTimeout)
 	defer cancel()
-	api := &http.Client{Transport: client.Transport, Timeout: client.Timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	api := fixedOriginClient(client)
 	u, ok := link.URL(canonicalURL)
 	if !ok || u.Host != pageHost || !biliVideo.MatchString(u.Path) {
 		return file, errors.New("bilibili: invalid video URL")
@@ -55,7 +60,7 @@ func Download(ctx context.Context, client *http.Client, file video.File, canonic
 			Duration int64
 		}
 	}
-	if err := get(ctx, api, viewPath, q, &view); err != nil {
+	if err := get(ctx, api, viewPath, q, "", &view); err != nil {
 		return file, fmt.Errorf("%w: %w", video.ErrUnavailable, err)
 	}
 
@@ -82,12 +87,12 @@ func Download(ctx context.Context, client *http.Client, file video.File, canonic
 		q.Set("cid", strconv.FormatInt(part.CID, 10))
 		q.Set("fnval", mp4Flag)
 		q.Set("platform", "html5")
-		return downloadPart(ctx, api, client, file, dir, limits, q)
+		return downloadPart(ctx, api, client, file, dir, limits, q, session)
 	}
 	return file, fmt.Errorf("%w: bilibili page %d unavailable", video.ErrUnavailable, page)
 }
 
-func downloadPart(ctx context.Context, api, client *http.Client, file video.File, dir string, limits video.Limits, q url.Values) (video.File, error) {
+func downloadPart(ctx context.Context, api, client *http.Client, file video.File, dir string, limits video.Limits, q url.Values, session string) (video.File, error) {
 	media := *client
 	media.Jar = nil
 	media.CheckRedirect = func(req *http.Request, via []*http.Request) error {
@@ -112,7 +117,7 @@ func downloadPart(ctx context.Context, api, client *http.Client, file video.File
 	normal.InputBytes = 0
 	for _, quality := range qualities {
 		q.Set("qn", quality)
-		stream, size, err := playURL(ctx, api, q)
+		stream, size, err := playURL(ctx, api, q, session)
 		if ctx.Err() != nil {
 			return file, ctx.Err()
 		}
@@ -144,14 +149,14 @@ func downloadPart(ctx context.Context, api, client *http.Client, file video.File
 	return file, lastErr
 }
 
-func playURL(ctx context.Context, api *http.Client, q url.Values) (string, int64, error) {
+func playURL(ctx context.Context, api *http.Client, q url.Values, session string) (string, int64, error) {
 	var play struct {
 		DURL []struct {
 			URL  string
 			Size int64
 		}
 	}
-	if err := get(ctx, api, playPath, q, &play); err != nil {
+	if err := get(ctx, api, playPath, q, session, &play); err != nil {
 		return "", 0, err
 	}
 	if len(play.DURL) != 1 {
@@ -174,32 +179,57 @@ func AllowedMediaURL(u *url.URL) bool {
 	return strings.HasSuffix(host, ".bilivideo.com") || strings.HasSuffix(host, ".bilivideo.cn") || strings.HasSuffix(host, ".bilibili.com")
 }
 
-func get(ctx context.Context, api *http.Client, path string, q url.Values, out any) error {
-	u := &url.URL{Scheme: "https", Host: apiHost, Path: path, RawQuery: q.Encode()}
-	resp, err := network.Get(ctx, api, u, http.Header{"User-Agent": {"alonabot-plugin-video-parser"}, "Referer": {referer}})
+// fixedOriginClient 复用已校验的传输，不继承 Cookie Jar，也不跟随重定向。
+func fixedOriginClient(client *http.Client) *http.Client {
+	return &http.Client{Transport: client.Transport, Timeout: client.Timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+}
+
+func get(ctx context.Context, api *http.Client, path string, q url.Values, session string, out any) error {
+	headers := http.Header{"Referer": {referer}}
+	if path != dynamicPath {
+		headers.Set("User-Agent", "alonabot-plugin-video-parser")
+	}
+	if (path == playPath || path == dynamicPath || path == sessionStatusPath) && session != "" {
+		headers.Set("Cookie", (&http.Cookie{Name: sessionCookie, Value: session}).String())
+	}
+	_, err := apiGet(ctx, api, apiHost, path, q, headers, out)
+	return err
+}
+
+type apiCodeError struct {
+	path string
+	code int
+}
+
+func (e apiCodeError) Error() string { return fmt.Sprintf("bilibili: %s API code %d", e.path, e.code) }
+
+// apiGet 只由包内固定的 B 站 API 调用，返回响应头供扫码成功时读取已签发的 Cookie。
+func apiGet(ctx context.Context, api *http.Client, host, path string, q url.Values, headers http.Header, out any) (http.Header, error) {
+	u := &url.URL{Scheme: "https", Host: host, Path: path, RawQuery: q.Encode()}
+	resp, err := network.Get(ctx, api, u, headers)
 	if err != nil {
 		if ctx.Err() != nil {
-			return ctx.Err()
+			return nil, ctx.Err()
 		}
-		return fmt.Errorf("bilibili: %s: %w", path, err)
+		return nil, fmt.Errorf("bilibili: %s: %w", path, err)
 	}
 	defer resp.Body.Close()
 	var body bytes.Buffer
 	if err := bytelimit.Copy(&body, resp.Body, maxAPIBytes); err != nil {
-		return err
+		return nil, err
 	}
 	var result struct {
 		Code *int
 		Data json.RawMessage
 	}
 	if json.Unmarshal(body.Bytes(), &result) != nil || result.Code == nil {
-		return fmt.Errorf("bilibili: %s invalid response", path)
+		return nil, fmt.Errorf("bilibili: %s invalid response", path)
 	}
 	if *result.Code != 0 {
-		return fmt.Errorf("bilibili: %s API code %d", path, *result.Code)
+		return nil, apiCodeError{path: path, code: *result.Code}
 	}
 	if json.Unmarshal(result.Data, out) != nil {
-		return fmt.Errorf("bilibili: %s invalid data", path)
+		return nil, fmt.Errorf("bilibili: %s invalid data", path)
 	}
-	return nil
+	return resp.Header, nil
 }

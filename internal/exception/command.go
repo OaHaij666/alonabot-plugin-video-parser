@@ -13,10 +13,5 @@ const (
 
 // CredentialSyncFailed 提醒管理员凭证已清除，仅配置文件同步失败。
 func CredentialSyncFailed(platform string) string {
-	return "已清除 " + platform + " 客户端凭证，但配置文件同步失败。"
-}
-
-// CredentialMissing 提示指定平台没有可清除的凭证。
-func CredentialMissing(platform string) string {
-	return "尚未填写 " + platform + " 客户端凭证。"
+	return "已清除 " + platform + " 登录凭证，但配置文件同步失败；重启后请检查。"
 }

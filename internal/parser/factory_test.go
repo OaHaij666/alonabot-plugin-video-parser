@@ -55,11 +55,12 @@ func TestCredentialCapability(t *testing.T) {
 		if !ok {
 			continue
 		}
-		const raw = `{"access_token":"fixture"}`
-		if managed.ValidateCredential("") != nil || managed.ValidateCredential(raw) != nil {
-			t.Fatal("expected clear and user token to be accepted")
+		for _, raw := range []string{"", "fixture%2Cvalue", "SESSDATA=fixture%2Cvalue"} {
+			if managed.ValidateCredential(raw) != nil {
+				t.Fatal("expected empty or single SESSDATA value")
+			}
 		}
-		for _, bad := range []string{`{`, `{"client_secret":"fixture"}`, `{"access_token":"  "}`, `{"access_token":42}`} {
+		for _, bad := range []string{"SESSDATA=", "fixture; other=a", "fixture\r\nX-Test: value", `{"access_token":"fixture"}`} {
 			if err := managed.ValidateCredential(bad); err == nil || strings.Contains(err.Error(), "fixture") {
 				t.Fatal("invalid credential accepted or echoed")
 			}
