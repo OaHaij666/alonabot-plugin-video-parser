@@ -28,6 +28,7 @@ type Rule struct {
 	QueryKey   string                              // 回显时可保留的查询参数。
 	ShareQuery func(*url.URL) url.Values           // 从分享路径重建公开参数。
 	Short      func(*url.URL) bool                 // 交给提取器前需要展开的短链。
+	WorkKey    func(*url.URL) string               // 平台可从原始地址提取稳定作品标识，空串沿用通用规则。
 	Normalize  func(original, page *url.URL) error // 只改写跳转后的地址副本。
 }
 
@@ -161,6 +162,11 @@ func (l Link) SafeURL() string {
 
 // Key 忽略已知跟踪参数，保留分 P 等会改变视频内容的参数。
 func (l Link) Key() string {
+	if l.rule != nil && l.rule.WorkKey != nil {
+		if key := l.rule.WorkKey(l.URL); key != "" {
+			return l.Platform + ":" + key
+		}
+	}
 	u := *l.URL
 	q := u.Query()
 	for _, k := range []string{"utm_source", "utm_campaign", "utm_medium", "utm_content", "utm_term", "spm_id_from", "share_source", "share_medium", "si", "fbclid", "is_copy_url"} {

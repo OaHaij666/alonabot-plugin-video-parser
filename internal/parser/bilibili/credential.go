@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"time"
 )
 
 // DisplayName 返回私聊命令中显示的平台名。
@@ -23,10 +24,19 @@ func (*Parser) ValidateCredential(raw string) error {
 	return nil
 }
 
-// CredentialStatus 只报告是否填写，令牌有效性未经平台验证。
-func (*Parser) CredentialStatus(raw string) string {
+// CredentialStatus 仅使用明确的本地 Unix 秒级过期时间，不根据相对有效期推断登录成功。
+func (p *Parser) CredentialStatus(raw string) string {
 	if raw == "" {
 		return "未填写"
+	}
+	var token struct {
+		ExpiresAt int64 `json:"expires_at"`
+	}
+	if err := p.ValidateCredential(raw); err != nil || json.Unmarshal([]byte(raw), &token) != nil || token.ExpiresAt < 0 {
+		return "不可用，凭证格式异常"
+	}
+	if token.ExpiresAt > 0 && token.ExpiresAt <= time.Now().Unix() {
+		return "已过期（本地时间），仍使用游客解析"
 	}
 	return "已填写，登录状态未验证"
 }
