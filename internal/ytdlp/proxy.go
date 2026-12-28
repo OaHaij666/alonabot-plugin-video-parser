@@ -1,4 +1,4 @@
-package safehttp
+package ytdlp
 
 import (
 	"context"
@@ -7,12 +7,13 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/network"
 )
 
-// Proxy exposes an ephemeral, forward-only HTTP proxy for a trusted extractor subprocess.
-// It validates the actual dial target, including redirects and extractor-selected hosts.
-func Proxy(ctx context.Context, operatorProxy, dnsOverHTTPS string) (string, error) {
-	dial, err := configuredDial(operatorProxy, dnsOverHTTPS)
+// startProxy 为本次 yt-dlp 进程启动回环代理，任务结束时关闭监听和空闲连接。
+func startProxy(ctx context.Context, operatorProxy, dnsOverHTTPS string) (string, error) {
+	transport, err := network.NewTransport(operatorProxy, dnsOverHTTPS)
 	if err != nil {
 		return "", err
 	}
@@ -20,7 +21,7 @@ func Proxy(ctx context.Context, operatorProxy, dnsOverHTTPS string) (string, err
 	if err != nil {
 		return "", err
 	}
-	transport := client(dial).Transport.(*http.Transport)
+
 	server := &http.Server{
 		ReadHeaderTimeout: proxyHeaderTimeout,
 		IdleTimeout:       proxyIdleTimeout,
@@ -28,10 +29,10 @@ func Proxy(ctx context.Context, operatorProxy, dnsOverHTTPS string) (string, err
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.Method == http.MethodConnect {
-				tunnel(w, r, dial)
+				tunnel(w, r, transport)
 				return
 			}
-			if CheckURL(r.URL) != nil || r.URL.Scheme != "http" || (r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodPost) {
+			if network.CheckURL(r.URL) != nil || r.URL.Scheme != "http" || (r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodPost) {
 				http.Error(w, "invalid proxy request", http.StatusBadRequest)
 				return
 			}
@@ -62,13 +63,14 @@ func Proxy(ctx context.Context, operatorProxy, dnsOverHTTPS string) (string, err
 	return "http://" + listener.Addr().String(), nil
 }
 
-func tunnel(w http.ResponseWriter, r *http.Request, dial dialFunc) {
+// tunnel 只转发标准 HTTPS 端口，拨号时沿用普通请求的公网地址检查。
+func tunnel(w http.ResponseWriter, r *http.Request, transport *http.Transport) {
 	_, port, err := net.SplitHostPort(r.Host)
-	if err != nil || port != httpsPort || CheckURL(&url.URL{Scheme: "https", Host: r.Host}) != nil {
+	if err != nil || port != network.HTTPSPort || network.CheckURL(&url.URL{Scheme: "https", Host: r.Host}) != nil {
 		http.Error(w, "invalid tunnel target", http.StatusBadRequest)
 		return
 	}
-	conn, err := dial(r.Context(), "tcp", r.Host)
+	conn, err := transport.DialContext(r.Context(), "tcp", r.Host)
 	if err != nil {
 		http.Error(w, "destination unavailable", http.StatusBadGateway)
 		return
@@ -95,6 +97,7 @@ func tunnel(w http.ResponseWriter, r *http.Request, dial dialFunc) {
 	<-done
 }
 
+// removeHopHeaders 移除仅适用于当前连接的头，包括 Connection 点名的字段。
 func removeHopHeaders(headers http.Header) {
 	for _, field := range headers.Values("Connection") {
 		for _, token := range strings.Split(field, ",") {

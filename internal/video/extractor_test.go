@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/safehttp"
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/bytelimit"
 )
 
 type trackTransport map[string]string
@@ -51,7 +51,7 @@ func TestProbeAndRemuxLocalMP4(t *testing.T) {
 	if err != nil || file.Path == "" || file.Info.Duration != time.Second {
 		t.Fatalf("could not join AVC and AAC tracks %+v, %v", file, err)
 	}
-	if _, err := Verify(ctx, File{}, file.Path, Limits{Bytes: 1, Duration: limits.Duration}); !errors.Is(err, safehttp.ErrTooLarge) {
+	if _, err := Verify(ctx, File{}, file.Path, Limits{Bytes: 1, Duration: limits.Duration}); !errors.Is(err, bytelimit.ErrTooLarge) {
 		t.Fatalf("verification with byte limit returned %v", err)
 	}
 	if _, err := Verify(ctx, File{}, file.Path, Limits{Bytes: limits.Bytes, Duration: 500 * time.Millisecond}); !errors.Is(err, ErrDuration) {

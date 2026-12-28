@@ -11,7 +11,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/safehttp"
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/bytelimit"
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/network"
 )
 
 type access struct{ client *http.Client }
@@ -57,7 +58,7 @@ func extractorHeaders(headers http.Header) http.Header {
 		}
 		if key == "Referer" || key == "Origin" {
 			u, err := url.Parse(value)
-			if err != nil || safehttp.CheckURL(u) != nil {
+			if err != nil || network.CheckURL(u) != nil {
 				continue
 			}
 			value = u.Scheme + "://" + u.Host + "/"
@@ -83,7 +84,7 @@ func rankedFormats(input []Format) []Format {
 	return formats
 }
 
-// Download 先尝试直链和分轨合并，再尝试 HLS。调用方提供 safehttp 客户端和独立的输出目录。
+// Download 先尝试直链和分轨合并，再尝试 HLS。调用方提供 受公网访问限制的客户端和独立的输出目录。
 func Download(ctx context.Context, client *http.Client, info Info, formats []Format, dir string, limits Limits) (File, error) {
 	// 1. 检查已知时长并对候选格式排序。
 	file := File{Info: info}
@@ -97,7 +98,7 @@ func Download(ctx context.Context, client *http.Client, info Info, formats []For
 	var direct, hls []Format
 	var lastErr error
 	remember := func(err error) {
-		if lastErr == nil || errors.Is(err, safehttp.ErrTooLarge) || !errors.Is(lastErr, safehttp.ErrTooLarge) {
+		if lastErr == nil || errors.Is(err, bytelimit.ErrTooLarge) || !errors.Is(lastErr, bytelimit.ErrTooLarge) {
 			lastErr = err
 		}
 	}
@@ -120,7 +121,7 @@ func Download(ctx context.Context, client *http.Client, info Info, formats []For
 			continue
 		}
 		if format.Size > limits.Bytes {
-			remember(safehttp.ErrTooLarge)
+			remember(bytelimit.ErrTooLarge)
 			continue
 		}
 		if split && bestAudio(formats, limits.Bytes-format.Size) == nil {
@@ -227,7 +228,7 @@ func (a *access) tryDirect(ctx context.Context, file File, format Format, format
 	}
 	audio := bestAudio(formats, limits.Bytes-size)
 	if audio == nil {
-		return file, safehttp.ErrTooLarge
+		return file, bytelimit.ErrTooLarge
 	}
 	audioPath, _, err := a.downloadTrack(ctx, *audio, dir, limits.Bytes-size)
 	if err != nil {
@@ -239,26 +240,26 @@ func (a *access) tryDirect(ctx context.Context, file File, format Format, format
 
 func (a *access) downloadTrack(ctx context.Context, format Format, dir string, limit int64) (string, int64, error) {
 	if limit <= 0 || format.Size > limit {
-		return "", 0, safehttp.ErrTooLarge
+		return "", 0, bytelimit.ErrTooLarge
 	}
 	u, err := url.Parse(format.URL)
-	if err != nil || safehttp.CheckURL(u) != nil {
+	if err != nil || network.CheckURL(u) != nil {
 		return "", 0, ErrUnavailable
 	}
-	resp, err := safehttp.Get(ctx, a.client, u, extractorHeaders(format.Headers))
+	resp, err := network.Get(ctx, a.client, u, extractorHeaders(format.Headers))
 	if err != nil {
 		return "", 0, err
 	}
 	defer resp.Body.Close()
 	if resp.ContentLength > limit {
-		return "", 0, safehttp.ErrTooLarge
+		return "", 0, bytelimit.ErrTooLarge
 	}
 	out, err := os.CreateTemp(dir, "track-*.mp4")
 	if err != nil {
 		return "", 0, err
 	}
 	name := out.Name()
-	copyErr := safehttp.Copy(out, resp.Body, limit)
+	copyErr := bytelimit.Copy(out, resp.Body, limit)
 	stat, statErr := out.Stat()
 	if err := errors.Join(copyErr, statErr, out.Close()); err != nil {
 		_ = os.Remove(name)

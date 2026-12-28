@@ -1,4 +1,4 @@
-package safehttp
+package network
 
 import (
 	"io"

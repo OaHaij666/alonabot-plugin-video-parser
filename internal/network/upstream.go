@@ -1,4 +1,4 @@
-package safehttp
+package network
 
 import (
 	"bufio"
@@ -14,18 +14,8 @@ import (
 
 var directDial = (&net.Dialer{Timeout: dialTimeout}).DialContext
 
-// ClientThrough uses a trusted HTTP(S) proxy after validating and pinning each destination IP.
-func ClientThrough(ctx context.Context, operatorProxy, dnsOverHTTPS string) (*http.Client, error) {
-	dial, err := configuredDial(operatorProxy, dnsOverHTTPS)
-	if err != nil {
-		return nil, err
-	}
-	c := client(dial)
-	context.AfterFunc(ctx, c.CloseIdleConnections)
-	return c, nil
-}
-
-func configuredDial(operatorProxy, dnsOverHTTPS string) (dialFunc, error) {
+// NewTransport 让 HTTP 请求和 CONNECT 隧道共用相同的公网拨号策略。
+func NewTransport(operatorProxy, dnsOverHTTPS string) (*http.Transport, error) {
 	dial, err := upstreamDial(operatorProxy)
 	if err != nil {
 		return nil, err
@@ -34,7 +24,7 @@ func configuredDial(operatorProxy, dnsOverHTTPS string) (dialFunc, error) {
 	if err != nil {
 		return nil, err
 	}
-	return guardDial(dial, resolve), nil
+	return transport(dial, resolve), nil
 }
 
 func upstreamDial(raw string) (dialFunc, error) {
@@ -49,7 +39,7 @@ func upstreamDial(raw string) (dialFunc, error) {
 	if port == "" {
 		port = httpPort
 		if u.Scheme == "https" {
-			port = httpsPort
+			port = HTTPSPort
 		}
 	}
 	proxyAddr := net.JoinHostPort(u.Hostname(), port)

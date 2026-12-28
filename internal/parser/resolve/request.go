@@ -8,9 +8,10 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/bytelimit"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/link"
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/network"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/preview"
-	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/safehttp"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/video"
 )
 
@@ -28,7 +29,7 @@ type Request struct {
 
 // Terminal 判断当前结果能否结束这一轮尝试，包括成功、时长超限和文件过大。
 func Terminal(err error) bool {
-	return err == nil || errors.Is(err, video.ErrDuration) || errors.Is(err, safehttp.ErrTooLarge)
+	return err == nil || errors.Is(err, video.ErrDuration) || errors.Is(err, bytelimit.ErrTooLarge)
 }
 
 // external 的第三个返回值指示调用方是否应立即返回。允许继续时，服务错误留给页面解析失败时使用。
@@ -89,7 +90,7 @@ func Run(ctx context.Context, name string, item link.Link, dir string, opts vide
 		return video.File{}, video.ErrUnavailable
 	}
 	info := video.Info{URL: item.SafeURL()}
-	client, err := safehttp.ClientThrough(ctx, opts.Proxy, opts.DNSOverHTTPS)
+	client, err := network.NewClient(ctx, opts.Proxy, opts.DNSOverHTTPS)
 	if err != nil {
 		return video.File{Info: info}, video.ErrBackend
 	}

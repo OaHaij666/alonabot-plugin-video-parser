@@ -9,7 +9,6 @@ import (
 
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/config"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/parser"
-	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/render"
 )
 
 type loginArgs struct {
@@ -65,7 +64,7 @@ func (p *handler) accountStatus(cfg config.Config) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		lines = append(lines, render.AccountStatus(account.DisplayName(), status))
+		lines = append(lines, account.DisplayName()+"："+status+"。")
 	}
 	return strings.Join(lines, "\n"), nil
 }

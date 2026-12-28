@@ -13,12 +13,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/bytelimit"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/link"
-	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/safehttp"
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/network"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/video"
 )
 
-// Download 按分 P 下载公开的 HTML5 视频。调用方须传入带重定向检查的 safehttp 客户端并负责清理 dir。
+// Download 按分 P 下载公开的 HTML5 视频。调用方须传入带重定向检查的 受公网访问限制的客户端并负责清理 dir。
 func Download(ctx context.Context, client *http.Client, file video.File, canonicalURL, dir string, limits video.Limits) (video.File, error) {
 	// 1. 从规范化链接提取稿件编号和分 P 序号。
 	ctx, cancel := context.WithTimeout(ctx, publicTimeout)
@@ -113,14 +114,14 @@ func downloadPart(ctx context.Context, api, client *http.Client, file video.File
 			continue
 		}
 		if size > limits.Bytes {
-			lastErr = safehttp.ErrTooLarge
+			lastErr = bytelimit.ErrTooLarge
 			continue
 		}
 		candidate, err := video.DownloadMP4(ctx, &media, file.Info, stream, http.Header{"Referer": {referer}}, dir, limits)
 		if err == nil || errors.Is(err, video.ErrDuration) || errors.Is(err, video.ErrHelper) {
 			return candidate, err
 		}
-		if !errors.Is(lastErr, safehttp.ErrTooLarge) {
+		if !errors.Is(lastErr, bytelimit.ErrTooLarge) {
 			lastErr = err
 		}
 	}
@@ -150,7 +151,7 @@ func playURL(ctx context.Context, api *http.Client, q url.Values) (string, int64
 
 // AllowedMediaURL 检查媒体地址是否属于允许的域名，首次请求和每次重定向都要检查。
 func AllowedMediaURL(u *url.URL) bool {
-	if safehttp.CheckURL(u) != nil || u.Scheme != "https" {
+	if network.CheckURL(u) != nil || u.Scheme != "https" {
 		return false
 	}
 	host := strings.ToLower(u.Hostname())
@@ -159,7 +160,7 @@ func AllowedMediaURL(u *url.URL) bool {
 
 func get(ctx context.Context, api *http.Client, path string, q url.Values, out any) error {
 	u := &url.URL{Scheme: "https", Host: apiHost, Path: path, RawQuery: q.Encode()}
-	resp, err := safehttp.Get(ctx, api, u, http.Header{"User-Agent": {"alonabot-plugin-video-parser"}, "Referer": {referer}})
+	resp, err := network.Get(ctx, api, u, http.Header{"User-Agent": {"alonabot-plugin-video-parser"}, "Referer": {referer}})
 	if err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -168,7 +169,7 @@ func get(ctx context.Context, api *http.Client, path string, q url.Values, out a
 	}
 	defer resp.Body.Close()
 	var body bytes.Buffer
-	if err := safehttp.Copy(&body, resp.Body, maxAPIBytes); err != nil {
+	if err := bytelimit.Copy(&body, resp.Body, maxAPIBytes); err != nil {
 		return err
 	}
 	var result struct {

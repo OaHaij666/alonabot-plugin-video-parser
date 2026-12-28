@@ -8,9 +8,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/bytelimit"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/link"
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/network"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/parser/resolve"
-	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/safehttp"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/video"
 )
 
@@ -38,12 +39,15 @@ func TestBilibiliRoutes(t *testing.T) {
 		calls string
 	}{
 		{"guest", 10, video.ErrDuration, "resolver"},
-		{"guest fallback", 10, safehttp.ErrTooLarge, "view,64,16"},
+		{"guest fallback", 10, bytelimit.ErrTooLarge, "view,64,16"},
 		{"redirect", 100, video.ErrHelper, "view,64,cdn,edge,16,cdn,edge"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("PATH", t.TempDir()) // Force the missing yt-dlp path without external requests.
-			client := safehttp.New()
+			client, err := network.NewClient(t.Context(), "", "")
+			if err != nil {
+				t.Fatal(err)
+			}
 			var calls []string
 			client.Transport = transport(func(req *http.Request) (*http.Response, error) {
 				if req.Header.Get("Cookie") != "" || req.Header.Get("Authorization") != "" || strings.Contains(req.URL.String(), "fixture") {
@@ -81,7 +85,7 @@ func TestBilibiliRoutes(t *testing.T) {
 				opts.Endpoint = "https://resolver.example.org/video"
 			}
 			a := resolve.Request{Ctx: t.Context(), Item: item, Client: client, Dir: t.TempDir(), Opts: opts}
-			_, err := a.Resolve(p.resolve)
+			_, err = a.Resolve(p.resolve)
 			if !errors.Is(err, tc.want) || strings.Join(calls, ",") != tc.calls {
 				t.Fatalf("calls %v, error %v", calls, err)
 			}
@@ -101,7 +105,10 @@ func TestBilibiliPageFallback(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			p, item := biliLink(t, tc.raw)
 
-			client := safehttp.New()
+			client, err := network.NewClient(t.Context(), "", "")
+			if err != nil {
+				t.Fatal(err)
+			}
 			var calls []string
 			client.Transport = transport(func(req *http.Request) (*http.Response, error) {
 				body := ""

@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/safehttp"
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/bytelimit"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/video"
 )
 
@@ -39,7 +39,7 @@ func TestPublicPart(t *testing.T) {
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
 	})}
 	file, err := Download(t.Context(), client, video.File{}, "https://www.bilibili.com/video/BV13x41117TL?p=2&token=private", t.TempDir(), video.Limits{Bytes: 122, Duration: 9 * time.Second})
-	if !errors.Is(err, safehttp.ErrTooLarge) || calls != 3 || file.Info != (video.Info{Title: "title", Author: "author", Duration: 9 * time.Second}) {
+	if !errors.Is(err, bytelimit.ErrTooLarge) || calls != 3 || file.Info != (video.Info{Title: "title", Author: "author", Duration: 9 * time.Second}) {
 		t.Fatalf("file=%+v calls=%d err=%v", file, calls, err)
 	}
 }

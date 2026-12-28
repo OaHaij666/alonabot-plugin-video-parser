@@ -6,7 +6,7 @@ import (
 	"os"
 	"strconv"
 
-	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/safehttp"
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/bytelimit"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/video"
 )
 
@@ -18,7 +18,7 @@ const TikTok = "TikTok,vm.tiktok"
 func TikTokMP4(ctx context.Context, file video.File, page, dir, operatorProxy, dnsOverHTTPS string, limits video.Limits) (video.File, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	proxy, err := safehttp.Proxy(ctx, operatorProxy, dnsOverHTTPS)
+	proxy, err := startProxy(ctx, operatorProxy, dnsOverHTTPS)
 	if err != nil {
 		return file, video.ErrBackend
 	}
@@ -43,7 +43,7 @@ func TikTokMP4(ctx context.Context, file video.File, page, dir, operatorProxy, d
 	err = video.RunHelper(ctx, dir, executable, writer, append(args, "--", page)...)
 	closeErr := out.Close()
 	if writer.overflow {
-		return file, safehttp.ErrTooLarge
+		return file, bytelimit.ErrTooLarge
 	}
 	if err != nil {
 		return file, err
@@ -67,7 +67,7 @@ func (w *limitedVideoOutput) Write(p []byte) (int, error) {
 	if int64(len(p)) > w.remaining {
 		w.overflow = true
 		w.stop()
-		return 0, safehttp.ErrTooLarge
+		return 0, bytelimit.ErrTooLarge
 	}
 	n, err := w.dst.Write(p)
 	w.remaining -= int64(n)

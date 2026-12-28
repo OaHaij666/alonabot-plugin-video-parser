@@ -14,7 +14,8 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/safehttp"
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/bytelimit"
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/network"
 )
 
 const (
@@ -76,13 +77,13 @@ func DownloadMP4(ctx context.Context, client *http.Client, info Info, rawURL str
 	if err != nil || rawURL == "" {
 		return file, ErrUnavailable
 	}
-	resp, err := safehttp.Get(ctx, client, u, headers)
+	resp, err := network.Get(ctx, client, u, headers)
 	if err != nil {
 		return file, ErrUnavailable
 	}
 	defer resp.Body.Close()
 	if resp.ContentLength > limits.Bytes {
-		return file, safehttp.ErrTooLarge
+		return file, bytelimit.ErrTooLarge
 	}
 	out, err := os.CreateTemp(dir, "video-*.mp4")
 	if err != nil {
@@ -93,7 +94,7 @@ func DownloadMP4(ctx context.Context, client *http.Client, info Info, rawURL str
 			_ = os.Remove(out.Name())
 		}
 	}()
-	copyErr := safehttp.Copy(out, resp.Body, limits.Bytes)
+	copyErr := bytelimit.Copy(out, resp.Body, limits.Bytes)
 	closeErr := out.Close()
 	if copyErr != nil || closeErr != nil {
 		return file, errors.Join(copyErr, closeErr)

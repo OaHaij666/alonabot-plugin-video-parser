@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"strings"
 
-	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/safehttp"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/video"
 )
 
@@ -29,7 +28,7 @@ func Extract(ctx context.Context, names, page, dir, operatorProxy, dnsOverHTTPS 
 	var meta Metadata
 	ctx, cancel := context.WithTimeout(ctx, extractTimeout)
 	defer cancel()
-	proxy, err := safehttp.Proxy(ctx, operatorProxy, dnsOverHTTPS)
+	proxy, err := startProxy(ctx, operatorProxy, dnsOverHTTPS)
 	if err != nil {
 		return meta, video.ErrBackend
 	}

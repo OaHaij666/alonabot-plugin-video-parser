@@ -13,7 +13,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/safehttp"
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/bytelimit"
 )
 
 // RunHelper gives an installed tool a private working directory and no ambient
@@ -79,7 +79,7 @@ func (b *boundedOutput) Write(p []byte) (int, error) {
 	if len(p) > b.max-b.Len() {
 		b.tooLarge = true
 		b.stop()
-		return 0, safehttp.ErrTooLarge
+		return 0, bytelimit.ErrTooLarge
 	}
 	return b.Buffer.Write(p)
 }
@@ -98,7 +98,7 @@ func Verify(ctx context.Context, file File, path string, limits Limits) (File, e
 		return file, ErrFormat
 	}
 	if limits.Bytes <= 0 || stat.Size() > limits.Bytes {
-		return file, safehttp.ErrTooLarge
+		return file, bytelimit.ErrTooLarge
 	}
 	if !mp4Header(path) {
 		return file, ErrFormat

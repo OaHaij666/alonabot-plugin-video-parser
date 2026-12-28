@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/link"
-	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/safehttp"
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/network"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/video"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/ytdlp"
 )
@@ -104,14 +104,14 @@ func (p *YTDLP) Parse(ctx context.Context, item link.Link, dir string, opts vide
 // ExtractorURL 展开短链并核对最终平台，返回独立的网址副本供提取器使用。
 func (a *Request) ExtractorURL() (*url.URL, error) {
 	item := a.Item
-	if item.URL == nil || safehttp.CheckURL(item.URL) != nil {
+	if item.URL == nil || network.CheckURL(item.URL) != nil {
 		return nil, video.ErrUnavailable
 	}
 	target := item.URL
 	if item.IsShort() {
 		redirectCtx, cancel := context.WithTimeout(a.Ctx, redirectTimeout)
 		defer cancel()
-		resp, err := safehttp.Get(redirectCtx, a.Client, target, nil)
+		resp, err := network.Get(redirectCtx, a.Client, target, nil)
 		if err != nil {
 			return nil, video.ErrUnavailable
 		}

@@ -12,10 +12,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/bytelimit"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/link"
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/network"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/parser/resolve"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/preview"
-	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/safehttp"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/video"
 	"golang.org/x/net/publicsuffix"
 )
@@ -91,7 +92,7 @@ func douyinPreview(a *resolve.Request) (preview.Result, error) {
 	headers := http.Header{"User-Agent": {douyinMobileAgent}}
 	u := a.Item.URL
 	if u.Hostname() == shortHost {
-		resp, err := safehttp.Get(ctx, &visitor, u, headers)
+		resp, err := network.Get(ctx, &visitor, u, headers)
 		if err != nil {
 			return preview.Result{}, err
 		}
@@ -107,12 +108,12 @@ func douyinPreview(a *resolve.Request) (preview.Result, error) {
 	page := &url.URL{Scheme: "https", Host: shareHost, Path: "/share/video/" + id + "/"}
 	var result preview.Result
 	for range shareAttempts {
-		resp, err := safehttp.Get(ctx, &visitor, page, headers)
+		resp, err := network.Get(ctx, &visitor, page, headers)
 		if err != nil {
 			return result, err
 		}
 		var body bytes.Buffer
-		err = safehttp.Copy(&body, resp.Body, resolve.MaxPage)
+		err = bytelimit.Copy(&body, resp.Body, resolve.MaxPage)
 		resp.Body.Close()
 		if err != nil {
 			return result, err

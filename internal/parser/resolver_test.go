@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/bytelimit"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/parser/resolve"
-	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/safehttp"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/video"
 )
 
@@ -95,7 +95,7 @@ func TestFetchFromAuthorizedResolver(t *testing.T) {
 					t.Fatalf("resolver flow made %d requests, returned %+v", calls, file)
 				}
 				if oversized {
-					if !errors.Is(err, safehttp.ErrTooLarge) || file.Path != "" {
+					if !errors.Is(err, bytelimit.ErrTooLarge) || file.Path != "" {
 						t.Fatalf("oversized media returned %+v, %v", file, err)
 					}
 					continue

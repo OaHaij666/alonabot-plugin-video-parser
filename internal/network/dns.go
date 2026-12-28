@@ -1,6 +1,7 @@
-package safehttp
+package network
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,6 +12,8 @@ import (
 	"strconv"
 	"sync"
 	"time"
+
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/bytelimit"
 )
 
 type lookupIP func(context.Context, string) ([]netip.Addr, error)
@@ -29,7 +32,7 @@ func jsonDNS(raw string, dial dialFunc) (lookupIP, error) {
 	if err != nil || endpoint.Scheme != "https" || CheckURL(endpoint) != nil || endpoint.Fragment != "" || endpoint.RawQuery != "" {
 		return nil, errors.New("invalid DNS-over-HTTPS URL")
 	}
-	upstream := client(guardDial(dial, systemLookup))
+	upstream := &http.Client{Transport: transport(dial, systemLookup)}
 	upstream.Timeout = dnsTimeout
 	upstream.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	type cached struct {
@@ -72,8 +75,8 @@ func lookupDNS(ctx context.Context, upstream *http.Client, endpoint *url.URL, ho
 		return nil, 0, err
 	}
 	defer resp.Body.Close()
-	var payload limitedBytes
-	if err := Copy(&payload, resp.Body, maxDNSResponse); err != nil {
+	var payload bytes.Buffer
+	if err := bytelimit.Copy(&payload, resp.Body, maxDNSResponse); err != nil {
 		return nil, 0, err
 	}
 	var doc struct {
@@ -84,7 +87,7 @@ func lookupDNS(ctx context.Context, upstream *http.Client, endpoint *url.URL, ho
 			Data string
 		}
 	}
-	if err := json.Unmarshal(payload, &doc); err != nil || doc.Status != 0 {
+	if err := json.Unmarshal(payload.Bytes(), &doc); err != nil || doc.Status != 0 {
 		return nil, 0, errors.New("invalid DNS-over-HTTPS response")
 	}
 	var ips []netip.Addr
@@ -101,12 +104,4 @@ func lookupDNS(ctx context.Context, upstream *http.Client, endpoint *url.URL, ho
 		ips = append(ips, ip)
 	}
 	return ips, time.Duration(max(ttl, 0)) * time.Second, nil
-}
-
-type limitedBytes []byte
-
-// Write appends the entire chunk. The caller enforces the response size limit.
-func (b *limitedBytes) Write(p []byte) (int, error) {
-	*b = append(*b, p...)
-	return len(p), nil
 }

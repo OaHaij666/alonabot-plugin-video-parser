@@ -8,9 +8,10 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/bytelimit"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/link"
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/network"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/preview"
-	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/safehttp"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/video"
 )
 
@@ -19,13 +20,13 @@ const MaxPage = 4 << 20
 
 // ReadPageWithHeaders 返回预览和最终页面的来源地址。缺少媒体链接时仍可保留标题和作者。
 func (a *Request) ReadPageWithHeaders(ctx context.Context, page *url.URL, headers http.Header) (preview.Result, string, error) {
-	resp, err := safehttp.Get(ctx, a.Client, page, headers)
+	resp, err := network.Get(ctx, a.Client, page, headers)
 	if err != nil {
 		return preview.Result{}, "", err
 	}
 	defer resp.Body.Close()
 	var buf bytes.Buffer
-	if err := safehttp.Copy(&buf, resp.Body, MaxPage); err != nil {
+	if err := bytelimit.Copy(&buf, resp.Body, MaxPage); err != nil {
 		return preview.Result{}, "", err
 	}
 	r, err := preview.Extract(buf.Bytes(), resp.Request.URL)
@@ -49,7 +50,7 @@ func Metadata(info video.Info, r preview.Result) video.Info {
 // resolve 只向配置的 HTTPS 服务发送令牌，禁止携带凭证跟随重定向。
 func (a *Request) resolve(ctx context.Context, item link.Link, opts video.Options) (preview.Result, error) {
 	u, err := url.Parse(opts.Endpoint)
-	if err != nil || u.Scheme != "https" || safehttp.CheckURL(u) != nil {
+	if err != nil || u.Scheme != "https" || network.CheckURL(u) != nil {
 		return preview.Result{}, video.ErrBackend
 	}
 	body, err := json.Marshal(map[string]string{"platform": item.Platform, "url": item.URL.String()})
@@ -75,7 +76,7 @@ func (a *Request) resolve(ctx context.Context, item link.Link, opts video.Option
 		return preview.Result{}, video.ErrBackend
 	}
 	var buf bytes.Buffer
-	if err := safehttp.Copy(&buf, resp.Body, maxResolverBytes); err != nil {
+	if err := bytelimit.Copy(&buf, resp.Body, maxResolverBytes); err != nil {
 		return preview.Result{}, video.ErrBackend
 	}
 	var result struct {

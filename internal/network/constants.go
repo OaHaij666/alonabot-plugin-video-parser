@@ -1,10 +1,11 @@
-package safehttp
+package network
 
 import "time"
 
 const (
-	httpPort           = "80"
-	httpsPort          = "443"
+	httpPort = "80"
+	// HTTPSPort 是 HTTPS 请求和 CONNECT 隧道允许的唯一目标端口。
+	HTTPSPort          = "443"
 	dialTimeout        = 5 * time.Second
 	dnsTimeout         = 5 * time.Second
 	tlsTimeout         = 8 * time.Second
@@ -14,11 +15,7 @@ const (
 	maxRedirects       = 8
 	browserAgent       = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36"
 
-	proxyHeaderTimeout  = 5 * time.Second
-	proxyIdleTimeout    = 10 * time.Second
 	proxyConnectTimeout = 8 * time.Second
-	maxProxyHeaders     = 64 << 10
-	maxProxyBody        = 2 << 20
 	maxConnectHeaders   = 32 << 10
 
 	dnsA           = 1
