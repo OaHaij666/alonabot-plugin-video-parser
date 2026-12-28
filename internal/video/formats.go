@@ -73,7 +73,7 @@ func extractorHeaders(headers http.Header) http.Header {
 
 func rankedFormats(input []Format) []Format {
 	formats := append([]Format(nil), input...)
-	// Preserve yt-dlp's ordering for otherwise equivalent formats.
+	// 视频高度和码率相同时保留 yt-dlp 的原始顺序。
 	sort.SliceStable(formats, func(i, j int) bool {
 		left, right := formats[i], formats[j]
 		if left.Height != right.Height {
@@ -84,7 +84,7 @@ func rankedFormats(input []Format) []Format {
 	return formats
 }
 
-// Download 先尝试直链和分轨合并，再尝试 HLS。调用方提供 受公网访问限制的客户端和独立的输出目录。
+// Download 先尝试直链和分轨合并，再尝试 HLS。调用方提供仅允许访问公网的客户端和独立的输出目录。
 func Download(ctx context.Context, client *http.Client, info Info, formats []Format, dir string, limits Limits) (File, error) {
 	// 1. 检查已知时长并对候选格式排序。
 	file := File{Info: info}
@@ -125,8 +125,7 @@ func Download(ctx context.Context, client *http.Client, info Info, formats []For
 			continue
 		}
 		if split && bestAudio(formats, limits.Bytes-format.Size) == nil {
-			// Some posts, including silent Instagram Reels, provide no audio format.
-			// Keep their video when the source exposes no audio at all.
+			// 部分 Instagram 短视频本身无声。仅在来源未提供任何音轨时保留纯视频。
 			if hasAudio(formats) {
 				continue
 			}
@@ -169,7 +168,7 @@ func Download(ctx context.Context, client *http.Client, info Info, formats []For
 	return file, ErrUnavailable
 }
 
-// Always retain the smallest variant when the full quality ladder exceeds the attempt budget.
+// limitCandidates 截取候选列表时为排名最后的格式留一次尝试机会。
 func limitCandidates(formats []Format, count int) []Format {
 	if count == 0 {
 		return nil

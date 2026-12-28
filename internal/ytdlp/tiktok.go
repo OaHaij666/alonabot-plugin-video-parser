@@ -14,8 +14,8 @@ import (
 // TikTok 列出视频页和短链所需的提取器名称。
 const TikTok = "TikTok,vm.tiktok"
 
-// TikTokMP4 keeps the page and media requests in the same yt-dlp session.
-// Only a progressive HTTPS MP4 can be written to the bounded output file.
+// TikTokMP4 在同一个 yt-dlp 会话中读取页面并下载视频。
+// 只选择通过 HTTPS 提供的音视频合一的 MP4，写入时限制文件大小。
 func TikTokMP4(ctx context.Context, file video.File, page, dir, operatorProxy string, limits video.Limits) (video.File, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()

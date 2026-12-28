@@ -19,7 +19,7 @@ import (
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/video"
 )
 
-// Download 按分 P 下载公开的 HTML5 视频。调用方须传入带重定向检查的 受公网访问限制的客户端并负责清理 dir。
+// Download 按分 P 下载公开的 HTML5 视频。调用方须提供仅允许访问公网且会检查重定向的客户端，并负责清理 dir。
 func Download(ctx context.Context, client *http.Client, file video.File, canonicalURL, dir string, limits video.Limits) (video.File, error) {
 	// 1. 从规范化链接提取稿件编号和分 P 序号。
 	ctx, cancel := context.WithTimeout(ctx, publicTimeout)

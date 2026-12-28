@@ -17,8 +17,8 @@ import (
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/network"
 )
 
-// downloadHLS handles clear, complete MPEG-TS VOD playlists. Each segment goes
-// through the same address and byte limits as a progressive download.
+// downloadHLS 只处理完整、未加密的 MPEG-TS 点播列表。
+// 每个分片都要校验目标地址，所有分片共用一个下载大小上限。
 func (a *access) downloadHLS(ctx context.Context, file File, format Format, dir string, limits Limits) (File, error) {
 	u, err := url.Parse(format.URL)
 	if err != nil {

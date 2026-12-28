@@ -43,7 +43,7 @@ func TestBilibiliRoutes(t *testing.T) {
 		{"redirect", 100, video.ErrHelper, "view,64,cdn,edge,16,cdn,edge"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv("PATH", t.TempDir()) // Force the missing yt-dlp path without external requests.
+			t.Setenv("PATH", t.TempDir()) // 用空目录模拟未安装 yt-dlp，避免发起外部请求。
 			client, err := network.NewClient("")
 			if err != nil {
 				t.Fatal(err)
@@ -95,7 +95,7 @@ func TestBilibiliRoutes(t *testing.T) {
 
 func TestBilibiliPageFallback(t *testing.T) {
 	const page = "https://www.bilibili.com/video/BV1GJ411x7h7"
-	t.Setenv("PATH", t.TempDir()) // Exercise native fallback without running yt-dlp.
+	t.Setenv("PATH", t.TempDir()) // 用空目录模拟未安装 yt-dlp，验证原生解析流程。
 	for _, tc := range []struct{ name, raw, target, want string }{
 		{"explicit part", page + "?p=2", "", "view"},
 		{"part from redirect", "https://b23.tv/example", page + "?p=2", "short,landing,view"},

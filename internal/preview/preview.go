@@ -1,4 +1,4 @@
-// Package preview extracts video metadata from public HTML and JSON documents.
+// Package preview 从公开的 HTML 和 JSON 文档中提取视频地址和元数据。
 package preview
 
 import (
@@ -13,21 +13,20 @@ import (
 	"time"
 )
 
-// ErrNoVideo means the document did not advertise a direct video source.
+// ErrNoVideo 表示未找到可用的媒体地址。
 var ErrNoVideo = errors.New("no direct video source in preview")
 
-// ErrDocumentTooLarge means the input exceeded MaxDocumentBytes.
+// ErrDocumentTooLarge 表示文档大小超过 [MaxDocumentBytes]。
 var ErrDocumentTooLarge = errors.New("preview document too large")
 
-// MaxDocumentBytes bounds the input size accepted by the extractors.
+// MaxDocumentBytes 是单份预览文档的字节数上限。
 const MaxDocumentBytes = 8 << 20
 
 const maxJSONDepth = 24
 
-// Result contains metadata advertised by the document. Duration is zero when unknown.
-// MediaURL is an unverified HTTP(S) candidate. The caller must validate its destination
-// and each redirect before fetching it, then verify the response and enforce transfer limits.
-// It can identify a manifest rather than a single video file.
+// Result 保存文档中声明的视频信息。时长未知时，Duration 为零。
+// MediaURL 可能指向视频文件或播放列表。调用方须校验目标地址和每次重定向的地址，
+// 并在下载时检查响应、限制传输字节数。
 type Result struct {
 	Title    string
 	Author   string
@@ -35,9 +34,9 @@ type Result struct {
 	Duration time.Duration
 }
 
-// Extract detects JSON or HTML and extracts the first suitable source. pageURL, if
-// supplied, is the final document URL used to resolve relative media references.
-// ErrNoVideo may be accompanied by usable metadata.
+// Extract 自动识别 JSON 或 HTML，提取首个可用的媒体地址。
+// 若文档含相对链接，调用方应传入重定向后的页面地址 pageURL。
+// 返回 [ErrNoVideo] 时，结果中仍可能包含标题、作者或时长。
 func Extract(body []byte, pageURL *url.URL) (Result, error) {
 	if len(body) > MaxDocumentBytes {
 		return Result{}, ErrDocumentTooLarge
@@ -95,8 +94,8 @@ func absoluteMediaURL(raw string, pageURL *url.URL) *url.URL {
 	return parsed
 }
 
-// mediaURL distinguishes explicitly declared media from Open Graph player URLs and
-// ambiguous plural media records, which need a known MIME type or video extension.
+// mediaURL 筛选媒体地址。来源未明确声明为媒体时，须根据 MIME 类型或文件扩展名确认，
+// 避免将 Open Graph 中的播放器页面误判为视频。
 func mediaURL(raw, mime string, pageURL *url.URL, explicit bool) string {
 	parsed := absoluteMediaURL(raw, pageURL)
 	if parsed == nil {

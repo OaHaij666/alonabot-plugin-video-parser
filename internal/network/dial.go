@@ -50,7 +50,7 @@ func publicIP(ip netip.Addr) bool {
 	return true
 }
 
-// CheckURL checks the URL and literal IP addresses. The transport must still validate DNS results at dial time.
+// CheckURL 检查协议、主机、端口和直接写在链接中的 IP 地址。拨号时仍须校验域名解析结果。
 func CheckURL(u *url.URL) error {
 	if u == nil || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.Opaque != "" || u.Hostname() == "" {
 		return ErrInvalidURL
@@ -90,8 +90,7 @@ func dialPublic(ctx context.Context, network, address string, next dialFunc) (ne
 			return nil, errors.New("non-public destination")
 		}
 	}
-	// Some CONNECT proxies accept an IPv6 tunnel before discovering that they
-	// cannot route it. Prefer IPv4 when both address families are available.
+	// 部分代理在建立隧道后才发现 IPv6 路由不可达，因此优先尝试 IPv4。
 	for _, ipv4 := range []bool{true, false} {
 		for _, ip := range ips {
 			ip = ip.Unmap()

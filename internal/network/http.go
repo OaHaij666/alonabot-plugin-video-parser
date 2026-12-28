@@ -61,7 +61,7 @@ func NewClient(operatorProxy string) (*http.Client, error) {
 			if len(via) >= maxRedirects {
 				return errors.New("too many redirects")
 			}
-			// Redirects must not relay signed query strings as referrers.
+			// 重定向时只保留来源站点，避免通过 Referer 泄露签名参数。
 			if ref, err := url.Parse(req.Referer()); err == nil && CheckURL(ref) == nil {
 				req.Header.Set("Referer", ref.Scheme+"://"+ref.Host+"/")
 			} else {
@@ -72,7 +72,7 @@ func NewClient(operatorProxy string) (*http.Client, error) {
 	}, nil
 }
 
-// Get returns an HTTP 200 response. The caller must close its body and supply a client that enforces address checks.
+// Get 仅在收到 HTTP 200 时返回响应。调用方须使用仅允许访问公网的客户端，并在读取后关闭响应体。
 func Get(ctx context.Context, client *http.Client, u *url.URL, headers http.Header) (*http.Response, error) {
 	if err := CheckURL(u); err != nil {
 		return nil, err

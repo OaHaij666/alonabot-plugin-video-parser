@@ -11,8 +11,8 @@ import (
 var zhihuVideoPath = regexp.MustCompile(`^/zvideo/([0-9]{1,24})/?$`)
 var zhihuAPIPath = regexp.MustCompile(`^/api/v4/zvideos/[0-9]{1,24}$`)
 
-// ZhihuVideoAPI returns the same-platform JSON endpoint for a standalone video
-// link, or nil for other URLs. The response can be passed to ExtractJSON.
+// ZhihuVideoAPI 返回知乎独立视频页对应的接口地址，其他链接返回 nil。
+// 接口响应可交给 [ExtractJSON] 解析。
 func ZhihuVideoAPI(pageURL *url.URL) *url.URL {
 	if !platformURL(pageURL, "zhihu.com", "www.zhihu.com") {
 		return nil
@@ -38,7 +38,7 @@ func extractZhihuVideo(value any, pageURL *url.URL) Result {
 	}
 	result.fillMetadata(objectMetadata(video))
 	playlist, _ := video["playlist"].(object)
-	// Start with standard definition to bound download effort in chat.
+	// 优先选用标清视频，减少聊天场景下的下载量。
 	for _, format := range [...]string{"sd", "ld", "hd", "fhd"} {
 		entry, _ := playlist[format].(object)
 		for _, key := range [...]string{"url", "play_url"} {

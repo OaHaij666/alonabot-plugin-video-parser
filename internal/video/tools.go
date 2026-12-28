@@ -16,8 +16,8 @@ import (
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/bytelimit"
 )
 
-// RunHelper gives an installed tool a private working directory and no ambient
-// proxy, authentication, plugin, or Python configuration.
+// RunHelper 在 dir 中运行本机工具，将标准输出写入 output。
+// 子进程使用独立的配置和缓存目录，避免继承宿主的代理设置和认证信息。
 func RunHelper(ctx context.Context, dir, name string, output io.Writer, args ...string) error {
 	binary, err := exec.LookPath(name)
 	if err != nil {
@@ -84,8 +84,7 @@ func (b *boundedOutput) Write(p []byte) (int, error) {
 	return b.Buffer.Write(p)
 }
 
-// FFmpeg's MOV demuxer can follow external references. Disable those options
-// and allow only the local file protocol for each staged MP4 input.
+// FFmpeg 的 MOV 解封装器可读取外部引用。处理暂存的 MP4 时禁用外部引用，只允许本地文件协议。
 func mp4Input() []string {
 	return []string{"-protocol_whitelist", "file", "-f", "mp4", "-enable_drefs", "0", "-use_absolute_path", "0"}
 }

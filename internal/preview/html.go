@@ -21,9 +21,8 @@ type htmlPreview struct {
 	structured, embedded []Result
 }
 
-// ExtractHTML reads Open Graph video tags, native video elements, schema.org
-// VideoObject scripts and recognized JSON script payloads. The caller supplies
-// the final document URL for resolving relative references.
+// ExtractHTML 从结构化数据、内嵌 JSON、原生视频标签和 Open Graph 标签中提取视频信息。
+// pageURL 是重定向后的页面地址，用于解析相对链接。
 func ExtractHTML(body []byte, pageURL *url.URL) (Result, error) {
 	if len(body) > MaxDocumentBytes {
 		return Result{}, ErrDocumentTooLarge
@@ -60,8 +59,7 @@ func ExtractHTML(body []byte, pageURL *url.URL) (Result, error) {
 }
 
 func (h *htmlPreview) result(pageURL *url.URL) Result {
-	// Prefer VideoObject's direct contentUrl and native video over social
-	// previews. An Open Graph video without media evidence may be a player URL.
+	// Open Graph 可能指向播放器页面，因此优先使用结构化数据和原生视频标签。
 	for _, item := range h.structured {
 		if item.MediaURL != "" {
 			item.fillMetadata(h.page)

@@ -13,7 +13,7 @@ import (
 	"golang.org/x/net/html/atom"
 )
 
-// The anonymous share page embeds a JSON result in a small JavaScript wrapper.
+// QQ 空间的匿名分享页将详情 JSON 放在脚本的 FrontPage.data 中。
 var qzoneDetailPrefix = regexp.MustCompile(`^(?:window\.shine0callback\s*=\s*(?:'[^'\r\n]{0,256}'|"[^"\r\n]{0,256}")\s*;\s*)?var\s+FrontPage\s*=\s*\{\s*loginUin\s*:\s*(?:'NaN'|"NaN"|'0'|"0"|''|"")\s*,\s*module\s*:\s*(?:"detail"|'detail')\s*,\s*data\s*:\s*`)
 var qzoneVideoPath = regexp.MustCompile(`^/([0-9]{4}_[A-Za-z0-9]{8,80})\.f[0-9]{1,4}\.mp4$`)
 
@@ -93,8 +93,7 @@ func extractQzoneScript(body []byte) (Result, bool) {
 	if err := decoder.Decode(&envelope); err != nil || envelope.Code == nil {
 		return Result{}, false
 	}
-	// The JSON may be followed by other fields of FrontPage. Require a field
-	// separator or the wrapper's closing brace after the strict JSON object.
+	// data 后可能还有其他字段，因此 JSON 对象后应紧跟逗号或 FrontPage 的右花括号。
 	rest := bytes.TrimSpace(body[prefix[1]+int(decoder.InputOffset()):])
 	if len(rest) == 0 || (rest[0] != ',' && rest[0] != '}') {
 		return Result{}, false

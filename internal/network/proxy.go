@@ -73,7 +73,7 @@ func connect(ctx context.Context, conn net.Conn, proxy *url.URL, destination str
 	if err := req.Write(conn); err != nil {
 		return nil, &requestError{"operator proxy CONNECT failed", err}
 	}
-	// Keep the response header bounded even when the operator proxy is faulty.
+	// 只限制 CONNECT 响应头的大小，后续隧道数据直接从连接读取。
 	reader := bufio.NewReader(io.LimitReader(conn, maxConnectHeaders))
 	resp, err := http.ReadResponse(reader, req)
 	if err != nil {
