@@ -58,8 +58,13 @@ func (p *Runner) Submit(c *sdk.MessageContext, item parser.Match, cfg config.Con
 	return p.SubmitMany(c, []parser.Match{item}, cfg)
 }
 
-// SubmitMany 在提交前固定所有平台选项，单条消息只启动一个后台回调。队列满时跳过自动解析。
-func (p *Runner) SubmitMany(c *sdk.MessageContext, items []parser.Match, cfg config.Config) error {
+// continuationSource 只要求当前消息或命令能注册后台回调。
+type continuationSource interface {
+	Continue(func(*sdk.ContinuationContext) error) error
+}
+
+// SubmitMany 在消息或命令回调结束前固定平台选项，每批只注册一个后台回调。
+func (p *Runner) SubmitMany(c continuationSource, items []parser.Match, cfg config.Config) error {
 	if len(items) == 0 {
 		return nil
 	}
