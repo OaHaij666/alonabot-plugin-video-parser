@@ -2,12 +2,16 @@ package resolve
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/diagnostic"
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/exception"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/link"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/video"
 )
@@ -51,5 +55,46 @@ func TestAuthorizedResolver(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestFallbackDiagnostics(t *testing.T) {
+	var logs strings.Builder
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
+	defer slog.SetDefault(old)
+	ctx := diagnostic.Start(t.Context(), "xhs")
+	u, ok := link.URL("https://www.xiaohongshu.com/explore/abc123?sign=private-signature")
+	if !ok {
+		t.Fatal("bad fixture")
+	}
+	a := Request{Ctx: ctx, Item: link.Link{Platform: "xhs", URL: u}, Opts: video.Options{Endpoint: "https://private-host.example/secret-path", Token: "private-token"}, Client: &http.Client{Transport: resolverTransport(func(r *http.Request) (*http.Response, error) {
+		if r.Method == http.MethodPost {
+			return &http.Response{StatusCode: 403, Body: http.NoBody}, nil
+		}
+		return nil, errors.New("private-error login deleted")
+	})}}
+	_, err := a.Resolve(func(r *Request) (video.File, error) { return r.Page(nil) })
+	if !errors.Is(err, video.ErrBackend) || exception.Fetch(ctx, err) != "配置的解析服务无法处理此链接。" {
+		t.Fatal("fallback changed final error or chat hint")
+	}
+	for _, raw := range []string{"private-", "secret-path", "xiaohongshu", "Bearer", "login", "deleted"} {
+		if strings.Contains(logs.String(), raw) {
+			t.Fatalf("diagnostic exposed %s", raw)
+		}
+	}
+	dec := json.NewDecoder(strings.NewReader(logs.String()))
+	for i, want := range [][3]string{{"external", "http", "http_403"}, {"external", "metadata", "backend_failed"}, {"page", "http", "unknown"}, {"page", "metadata", "unknown"}} {
+		var event struct {
+			Platform, Strategy, Stage, Reason string
+			Seq, Task                         int
+			Elapsed                           *int `json:"elapsed_ms"`
+		}
+		if err := dec.Decode(&event); err != nil {
+			t.Fatal(err)
+		}
+		if event.Task == 0 || event.Platform != "xhs" || event.Seq != i+1 || event.Elapsed == nil || [3]string{event.Strategy, event.Stage, event.Reason} != want {
+			t.Fatalf("unexpected stage: %+v", event)
+		}
 	}
 }

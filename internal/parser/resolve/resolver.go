@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/url"
 	"time"
 
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/bytelimit"
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/diagnostic"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/link"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/network"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/preview"
@@ -19,7 +21,15 @@ import (
 const MaxPage = 4 << 20
 
 // ReadPageWithHeaders 返回预览和最终页面的来源地址。缺少媒体链接时仍可保留标题和作者。
-func (a *Request) ReadPageWithHeaders(ctx context.Context, page *url.URL, headers http.Header) (preview.Result, string, error) {
+func (a *Request) ReadPageWithHeaders(ctx context.Context, page *url.URL, headers http.Header) (result preview.Result, ref string, failure error) {
+	start := time.Now()
+	defer func() {
+		reason := video.Reason(failure)
+		if errors.Is(failure, preview.ErrNoVideo) {
+			reason = "no_video"
+		}
+		diagnostic.Record(ctx, "metadata", start, reason)
+	}()
 	resp, err := network.Get(ctx, a.Client, page, headers)
 	if err != nil {
 		return preview.Result{}, "", err
@@ -67,7 +77,7 @@ func (a *Request) resolve(ctx context.Context, item link.Link, opts video.Option
 	}
 	client := *a.Client
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	resp, err := client.Do(req)
+	resp, err := network.Do(&client, req)
 	if err != nil {
 		return preview.Result{}, video.ErrBackend
 	}

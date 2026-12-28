@@ -10,8 +10,10 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/bytelimit"
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/diagnostic"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/network"
 )
 
@@ -143,7 +145,9 @@ func Download(ctx context.Context, client *http.Client, info Info, formats []For
 		if ctx.Err() != nil {
 			return file, ctx.Err()
 		}
+		start := time.Now()
 		candidate, err := a.tryDirect(ctx, file, format, formats, dir, limits)
+		diagnostic.Record(ctx, "download_direct", start, Reason(err))
 		if err == nil || errors.Is(err, ErrDuration) || errors.Is(err, ErrHelper) {
 			return candidate, err
 		}
@@ -153,7 +157,9 @@ func Download(ctx context.Context, client *http.Client, info Info, formats []For
 		if ctx.Err() != nil {
 			return file, ctx.Err()
 		}
+		start := time.Now()
 		candidate, err := a.downloadHLS(ctx, file, format, dir, limits)
+		diagnostic.Record(ctx, "download_hls", start, Reason(err))
 		if err == nil || errors.Is(err, ErrDuration) || errors.Is(err, ErrHelper) {
 			return candidate, err
 		}
@@ -212,7 +218,9 @@ func bestAudio(formats []Format, limit int64) *Format {
 func (a *access) tryDirect(ctx context.Context, file File, format Format, formats []Format, dir string, limits Limits) (File, error) {
 	ctx, cancel := context.WithTimeout(ctx, trackTimeout)
 	defer cancel()
+	start := time.Now()
 	path, size, err := a.downloadTrack(ctx, format, dir, limits.Bytes)
+	diagnostic.Record(ctx, "fetch_video", start, Reason(err))
 	if err != nil {
 		return file, err
 	}
@@ -229,7 +237,9 @@ func (a *access) tryDirect(ctx context.Context, file File, format Format, format
 	if audio == nil {
 		return file, bytelimit.ErrTooLarge
 	}
+	start = time.Now()
 	audioPath, _, err := a.downloadTrack(ctx, *audio, dir, limits.Bytes-size)
+	diagnostic.Record(ctx, "fetch_audio", start, Reason(err))
 	if err != nil {
 		return file, err
 	}

@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/diagnostic"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/link"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/parser/resolve"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/preview"
@@ -40,8 +41,10 @@ func (p *Parser) resolve(a *resolve.Request) (video.File, error) {
 	}
 	a.Info, a.ExtractorErr = file.Info, err
 	if endpoint := preview.ZhihuVideoAPI(a.Item.URL); endpoint != nil && a.Ctx.Err() == nil {
-		if r, ref, err := a.ReadPageWithHeaders(a.Ctx, endpoint, nil); err == nil {
-			return a.DownloadPage(r, ref)
+		api := *a
+		api.Ctx = diagnostic.Strategy(a.Ctx, "platform_api")
+		if r, ref, err := api.ReadPageWithHeaders(api.Ctx, endpoint, nil); err == nil {
+			return api.DownloadPage(r, ref)
 		}
 	}
 	return a.Page(nil)
