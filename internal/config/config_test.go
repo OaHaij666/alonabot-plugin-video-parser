@@ -40,7 +40,10 @@ func TestParserConfig(t *testing.T) {
 	if json.Unmarshal(effective, &fields) != nil || fields.Quality != "720" || fields.Delivery != "video_fallback" {
 		t.Fatal("profile preferences lost")
 	}
-	for key, raw := range map[string]string{"compress_oversize": "true", "max_input_mib": "200"} {
+	if doc["bilibili_sessdata"] != "" {
+		t.Fatal("B 站应默认使用游客")
+	}
+	for key, raw := range map[string]string{"compress_oversize": "true", "max_input_mib": "200", "bilibili_sessdata": `"fixture"`} {
 		if schema.ValidateProfileValue(key, json.RawMessage(raw)) == nil {
 			t.Fatalf("profile can change %s", key)
 		}
@@ -54,12 +57,6 @@ func TestParserConfig(t *testing.T) {
 		source, ok := schema.OptionsFrom("parsers." + p.Name() + ".route")
 		if !ok || source.Source != "alonabot-plugin-video-parser/routes" {
 			t.Errorf("%s 缺少网络策略来源", p.Name())
-		}
-		if _, ok := p.(parser.CredentialParser); ok {
-			fields := doc["parsers"].([]any)[0].(map[string]any)[p.Name()].(map[string]any)
-			if fields["credential"] != "" {
-				t.Errorf("%s 缺少凭证字段", p.Name())
-			}
 		}
 		if err := schema.Validate(doc); err != nil {
 			t.Errorf("%s: %v", p.Name(), err)

@@ -11,9 +11,9 @@ import (
 )
 
 func TestAdminPermissionsAndCredentialRemoval(t *testing.T) {
-	const fixture = `{"networks":[{"route":{"name":"海外","dns":"cloudflare","proxy":"http://user:fixture@localhost:7890"}}],"parsers":[
+	const fixture = `{"bilibili_sessdata":"SESSDATA=session-fixture","networks":[{"route":{"name":"海外","dns":"cloudflare","proxy":"http://user:fixture@localhost:7890"}}],"parsers":[
   {"douyin":{"route":"海外","endpoint":"https://example.org","token":"first"}},
-  {"bilibili":{"credential":"{\"access_token\":\"fixture\"}"}},
+  {"bilibili":{}},
   {"douyin":{"endpoint":"https://example.net","token":"second"}}
  ]}`
 	admin := plugintest.User{ID: "owner"}
@@ -22,19 +22,24 @@ func TestAdminPermissionsAndCredentialRemoval(t *testing.T) {
 	private := plugintest.Private(admin.ID)
 	p := plugin.New()
 	h := plugintest.New(t).Plugin(p).Admin(admin.ID).Config(p, fixture).Start()
-	for _, cmd := range []string{"/关闭解析", "/启用解析", "/解析器登录", "/解析器退出 B站"} {
+	for _, cmd := range []string{"/关闭解析", "/启用解析", "/解析器登录", "/解析器登录 B站 扫码", "/解析器登录 B站 验证", "/解析器退出 B站"} {
 		result := h.Text(plugintest.Private(user.ID), user, cmd)
 		if len(result.Sends) != 0 || len(result.Diagnostics) != 1 || errcode.Of(result.Diagnostics[0].Err) != errcode.PermissionDenied {
 			t.Fatalf("%s 未按预期拒绝普通成员，诊断 %v", cmd, result.Diagnostics)
 		}
 	}
 
-	h.Text(group, admin, "/解析器登录 B站").RequireReply(t, "请私聊机器人使用解析器登录。")
+	h.Text(group, admin, "/解析器登录 B站 扫码").RequireReply(t, "请私聊机器人使用解析器登录。")
+	h.Text(group, admin, "/解析器登录 B站 验证").RequireReply(t, "请私聊机器人使用解析器登录。")
 	h.Text(group, admin, "/解析器退出 B站").RequireReply(t, "请私聊机器人使用解析器退出。")
-	h.Text(private, admin, "/解析器登录").RequireReply(t, "B 站：已填写，登录状态未验证。")
+	h.Text(private, admin, "/解析器登录").RequireReply(t, "B 站：已保存 SESSDATA，未实时验证。")
+	h.Text(private, admin, "/解析器登录 B站 扫码").RequireReply(t, "已保存 B 站 SESSDATA；更换登录前请先使用 /解析器退出 B站。")
 	h.Text(private, admin, "/解析器登录 抖音").RequireReply(t, "该平台暂不支持登录。")
-	h.Text(private, admin, "/解析器退出 B站").RequireReply(t, "已清除 B 站 客户端凭证。")
-	h.Text(private, admin, "/解析器登录").RequireReply(t, "B 站：未填写。")
+	h.Text(private, admin, "/解析器退出 B站").RequireReply(t, "已清除 B 站 SESSDATA，恢复游客模式。")
+	h.Text(private, admin, "/解析器登录").RequireReply(t, "B 站：游客模式。")
+	if config.BilibiliSession(p.Config()) != "" {
+		t.Fatal("凭证退出后仍可读到密钥")
+	}
 
 	// 退出后两条同名服务都应留在原位。
 	var cfg config.Config

@@ -179,8 +179,15 @@
   "resolver_fallback": {
     "type": "bool",
     "description": "按顺序尝试同平台的备用解析服务",
-    "hint": "开启后，分享链接可能发送到最多三个配置的服务。仅填写可信地址。网络策略和客户端凭证仍以首条为准。",
+    "hint": "开启后，分享链接可能发送到最多三个配置的服务。仅填写可信地址。网络策略仍以首条为准。",
     "default": false,
+    "reload": "hot"
+  },
+  "bilibili_sessdata": {
+    "type": "string",
+    "secret": true,
+    "description": "B 站 SESSDATA",
+    "hint": "填自己的 SESSDATA 值，不要粘贴完整 Cookie。留空使用游客；管理员也可私聊扫码。登录态仅用于管理员私聊的原生解析。",
     "reload": "hot"
   },
   "parsers": {
@@ -193,12 +200,6 @@
       "bilibili": {
         "name": "哔哩哔哩",
         "items": {
-          "credential": {
-            "type": "text",
-            "secret": true,
-            "description": "客户端凭证",
-            "hint": "仅在首条 B 站配置中粘贴包含 access_token 的用户客户端令牌 JSON。当前使用游客解析。"
-          },
           "route": {
             "type": "string",
             "description": "网络策略",

@@ -66,6 +66,23 @@ func (g *jobGate) startMany(keys []jobKey, maxConcurrent int, now time.Time) []j
 	return states
 }
 
+// rekey 将已开始的分享任务切换到查得的原稿件，保留所属批次和并发名额。
+// 原稿件已在途或冷却时返回 false，原键仍需由调用方释放。
+func (g *jobGate) rekey(from, to jobKey, now time.Time) bool {
+	if from == to {
+		return true
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.active[to] != nil || g.recent[to].After(now) {
+		return false
+	}
+	g.active[to] = g.active[from]
+	delete(g.active, from)
+	delete(g.recent, to)
+	return true
+}
+
 // finish 释放当前链接，最后一个链接释放批次名额。正值窗口从任务结束时起算，零值允许立即重试。
 func (g *jobGate) finish(key jobKey, window time.Duration) {
 	g.mu.Lock()
