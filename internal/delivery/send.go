@@ -17,11 +17,11 @@ import (
 )
 
 // Send 上传并发送一个视频。返回值表示是否进入冷却及需要展示的失败提示。
-func Send(ctx context.Context, c *sdk.ContinuationContext, file video.File, asFile bool) (bool, string) {
+func Send(ctx context.Context, c *sdk.ContinuationContext, file video.File, mode string) (bool, string) {
 	// 1. 将校验后的 MP4 上传到 Core，取得消息段可引用的媒体。
-	mode := "video"
-	if asFile {
-		mode = "file"
+	fallback := mode == "video_fallback"
+	if mode != "file" {
+		mode = "video"
 	}
 	ctx = diagnostic.Strategy(ctx, mode)
 	start := time.Now()
@@ -45,61 +45,92 @@ func Send(ctx context.Context, c *sdk.ContinuationContext, file video.File, asFi
 	}
 
 	diagnostic.Record(ctx, "upload", start, "ok")
+
+	// 2. 两种格式使用同一次会话能力快照。原始模式允许尝试未知能力，补发则必须明确支持文件。
 	start = time.Now()
-	// 2. 发送前检查当前会话是否支持目标格式。
-	segment := mediaSegment(ref, file.Info.Duration, asFile)
-	status, err := segmentSupported(c, segment)
-	if err != nil || status == message.SupportUnsupported {
-		reason := "unsupported"
-		if err != nil {
-			reason = "capability_failed"
-		}
-		diagnostic.Record(ctx, "delivery", start, reason)
-		return false, exception.SendUnsupported
-	}
-	if ctx.Err() != nil {
-		diagnostic.Record(ctx, "delivery", start, diagnostic.Reason(ctx.Err()))
-		return false, exception.Timeout
-	}
-
-	// 3. 根据回执决定冷却时间。结果未知时避免重复投递，明确拒收时允许重试。
-	receipt, err := c.Send(segment)
-	switch videoStatus(receipt) {
-	case message.PartAccepted:
-		diagnostic.Record(ctx, "delivery", start, "ok")
-		return true, ""
-	case message.PartUnknown:
-		diagnostic.Record(ctx, "delivery", start, "unconfirmed")
-		return true, exception.Unconfirmed
-	}
-	if err == nil && receipt == nil {
-		diagnostic.Record(ctx, "delivery", start, "unconfirmed")
-		return true, exception.Unconfirmed
-	}
-	reason := "rejected"
-	if err != nil && receipt == nil {
-		reason = "send_failed"
-	}
-	diagnostic.Record(ctx, "delivery", start, reason)
-	return false, exception.Rejected
-}
-
-// segmentSupported 使用 SDK 的格式名和版本匹配会话能力，缺少声明时允许尝试发送。
-func segmentSupported(c *sdk.ContinuationContext, segment message.Segment) (message.SupportStatus, error) {
 	desc, err := c.MessageFormats(c.Session())
 	if err != nil {
-		return message.SupportUnknown, err
+		diagnostic.Record(ctx, "delivery", start, "capability_failed")
+		return false, exception.SendUnsupported
 	}
-	key := message.StandardVideo.Key()
-	if _, ok := segment.(message.FileSegment); ok {
-		key = message.StandardFile.Key()
+	asFile := mode == "file"
+	primary := message.StandardVideo
+	if asFile {
+		primary = message.StandardFile
 	}
-	for _, format := range desc.Formats {
-		if format.Name == key.Name && format.Version == key.Version {
-			return format.Status, nil
+	status := message.PartNotAttempted
+	if support(desc, primary) == message.SupportUnsupported {
+		diagnostic.Record(ctx, "delivery", start, "unsupported")
+	} else {
+		status = sendSegment(ctx, c, mediaSegment(ref, file.Info.Duration, asFile), fallback)
+	}
+
+	// 3. 仅明确不支持或拒收时复用已上传的媒体。附件结果即为最终结果，不能再次补发。
+	if fallback && ctx.Err() == nil && (status == message.PartRejected || status == message.PartNotAttempted) && support(desc, message.StandardFile) == message.SupportSupported {
+		status = sendSegment(diagnostic.Strategy(ctx, "file"), c, mediaSegment(ref, file.Info.Duration, true), true)
+	}
+	switch status {
+	case message.PartAccepted:
+		return true, ""
+	case message.PartUnknown:
+		return true, exception.Unconfirmed
+	case message.PartRejected:
+		return false, exception.Rejected
+	default:
+		if ctx.Err() != nil {
+			return false, exception.Timeout
+		}
+		return false, exception.SendUnsupported
+	}
+}
+
+// sendSegment 只发送一次。自动模式不能把传输错误、部分回执或未知回执误判为允许补发的拒收。
+func sendSegment(ctx context.Context, c *sdk.ContinuationContext, segment message.Segment, automatic bool) message.PartStatus {
+	start := time.Now()
+	if ctx.Err() != nil {
+		diagnostic.Record(ctx, "delivery", start, diagnostic.Reason(ctx.Err()))
+		return message.PartNotAttempted
+	}
+	receipt, err := c.Send(segment)
+	status := videoStatus(receipt)
+	switch {
+	case status == message.PartAccepted:
+		diagnostic.Record(ctx, "delivery", start, "ok")
+		return message.PartAccepted
+	case status == message.PartUnknown || (receipt == nil && err == nil) || (automatic && !explicitRejection(receipt)):
+		diagnostic.Record(ctx, "delivery", start, "unconfirmed")
+		return message.PartUnknown
+	default:
+		reason := "rejected"
+		if err != nil && receipt == nil {
+			reason = "send_failed"
+		}
+		diagnostic.Record(ctx, "delivery", start, reason)
+		return message.PartRejected
+	}
+}
+
+// explicitRejection 要求整条消息明确拒收，同时没有确认送达的消息 ID 或矛盾的分段回执。
+func explicitRejection(receipt *message.SendResult) bool {
+	if receipt == nil || receipt.Status != message.SendRejected || receipt.PrimaryPlatformMessageID != "" || len(receipt.PlatformMessageIDs) > 0 {
+		return false
+	}
+	for _, part := range receipt.PartResults {
+		if part.Status != message.PartRejected || len(part.PlatformMessageIDs) > 0 {
+			return false
 		}
 	}
-	return message.SupportUnknown, nil
+	return true
+}
+
+func support(desc *message.OutboundDescription, format message.StandardFormat) message.SupportStatus {
+	key := format.Key()
+	for _, f := range desc.Formats {
+		if f.Name == key.Name && f.Version == key.Version {
+			return f.Status
+		}
+	}
+	return message.SupportUnknown
 }
 
 // videoStatus 按首个消息段判断视频是否送达，忽略附带说明的独立失败。

@@ -33,7 +33,8 @@ func (p *Runner) Submit(c *sdk.MessageContext, item parser.Match, cfg config.Con
 		item: item, options: opts,
 		timeout:       time.Duration(cfg.TimeoutSeconds) * time.Second,
 		window:        time.Duration(cfg.DedupSeconds) * time.Second,
-		maxConcurrent: cfg.MaxConcurrent, asFile: cfg.AsFile(),
+		maxConcurrent: cfg.MaxConcurrent,
+		deliveryMode:  cfg.Delivery,
 	}
 	err = c.Continue(func(next *sdk.ContinuationContext) error { return p.process(next, job) })
 	if errcode.Of(err) == errcode.ResourceExhausted {
@@ -47,7 +48,7 @@ type request struct {
 	options         video.Options
 	timeout, window time.Duration
 	maxConcurrent   int
-	asFile          bool
+	deliveryMode    string
 }
 
 // process 在任务目录中下载并回发视频，返回时释放并发名额并清理临时文件。
@@ -100,7 +101,7 @@ func (p *Runner) process(c *sdk.ContinuationContext, job request) error {
 	}
 
 	// 3. 只对送达或结果未知的任务保留冷却记录。
-	hold, hint := delivery.Send(ctx, c, file, job.asFile)
+	hold, hint := delivery.Send(ctx, c, file, job.deliveryMode)
 	if hold {
 		cooldown = job.window
 	}

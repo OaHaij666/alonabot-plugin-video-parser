@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/bytelimit"
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/diagnostic"
 )
 
 type trackTransport map[string]string
@@ -271,5 +272,57 @@ func TestParallelTrackCancel(t *testing.T) {
 				t.Fatal("leaked tracks")
 			}
 		})
+	}
+}
+
+func TestQualityPreference(t *testing.T) {
+	// 用请求的第一个候选判断实际选择，不需要联网或本地媒体工具。
+	for _, tc := range []struct {
+		name    string
+		quality int
+		limit   int64
+		single  bool
+		want    string
+	}{
+		{"auto", 0, 100, false, "/portrait"}, {"landscape", 720, 100, false, "/landscape"}, {"portrait", 1080, 100, false, "/portrait"}, {"gap", 600, 100, false, "/small"}, {"oversize", 720, 50, false, "/small"}, {"only_higher", 360, 100, false, "/small"}, {"single", 360, 100, true, "/portrait"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var first string
+			c := &http.Client{Transport: mediaTransport(func(r *http.Request) (*http.Response, error) {
+				if first == "" {
+					first = r.URL.Path
+				}
+				return nil, ErrUnavailable
+			})}
+			formats := []Format{
+				{URL: "https://media.example/portrait", Protocol: "https", Ext: "mp4", VCodec: "avc1", ACodec: "aac", Height: 1920, Width: 1080, Size: 90},
+				{URL: "https://media.example/landscape", Protocol: "https", Ext: "mp4", VCodec: "avc1", ACodec: "aac", Height: 720, Width: 1280, Size: 70},
+				{URL: "https://media.example/small", Protocol: "https", Ext: "mp4", VCodec: "avc1", ACodec: "aac", Height: 854, Width: 480, Size: 40},
+			}
+			if tc.single {
+				formats = formats[:1]
+			}
+			_, _ = Download(t.Context(), c, Info{}, formats, t.TempDir(), Limits{Quality: tc.quality, Bytes: tc.limit, Duration: time.Minute})
+			if first != tc.want {
+				t.Fatalf("first=%s, want=%s", first, tc.want)
+			}
+		})
+	}
+}
+
+func TestOversizedAudioCanEnterCompressionPass(t *testing.T) {
+	calls := 0
+	client := &http.Client{Transport: mediaTransport(func(r *http.Request) (*http.Response, error) { return nil, ErrUnavailable })}
+	ctx := diagnostic.WithObserver(diagnostic.Start(t.Context(), "fixture"), func(_, stage, reason string) {
+		if stage == "download_direct" {
+			calls++
+		}
+	})
+	_, _ = Download(ctx, client, Info{}, []Format{
+		{URL: "https://media.example/video", Protocol: "https", Ext: "mp4", VCodec: "avc1", ACodec: "none", Size: 8},
+		{URL: "https://media.example/audio", Protocol: "https", Ext: "m4a", VCodec: "none", ACodec: "aac", Size: 12},
+	}, t.TempDir(), Limits{Bytes: 10, InputBytes: 30, Duration: time.Minute})
+	if calls != 1 {
+		t.Fatalf("expected one expanded input attempt, got %d", calls)
 	}
 }

@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/json"
 	"os"
 	"testing"
 
@@ -23,6 +24,26 @@ func TestParserConfig(t *testing.T) {
 	schema.Complete(doc)
 	if doc["auto_parse"] != true || doc["delivery"] != "video" {
 		t.Fatal("默认自动解析和发送方式异常")
+	}
+	if doc["quality"] != "auto" || doc["compress_oversize"] != false {
+		t.Fatal("default quality or compression changed")
+	}
+	base, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	effective, err := schema.ApplyProfile(base, map[string]json.RawMessage{"quality": json.RawMessage(`"720"`), "delivery": json.RawMessage(`"video_fallback"`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields struct{ Quality, Delivery string }
+	if json.Unmarshal(effective, &fields) != nil || fields.Quality != "720" || fields.Delivery != "video_fallback" {
+		t.Fatal("profile preferences lost")
+	}
+	for key, raw := range map[string]string{"compress_oversize": "true", "max_input_mib": "200"} {
+		if schema.ValidateProfileValue(key, json.RawMessage(raw)) == nil {
+			t.Fatalf("profile can change %s", key)
+		}
 	}
 	for _, p := range parser.NewFactory().Parsers() {
 		if !p.CanResolve() {

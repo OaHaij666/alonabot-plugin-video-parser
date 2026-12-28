@@ -69,8 +69,10 @@ func Reason(err error) string {
 
 // Limits 指定文件字节数和播放时长的上限，两者都应为正值。
 type Limits struct {
-	Bytes    int64
-	Duration time.Duration
+	Bytes      int64 // 发送目标大小，也是默认取件上限。
+	InputBytes int64 // 仅显式启用压缩时可大于 Bytes。
+	Quality    int   // 多档候选的短边偏好，零值保持自动选流。
+	Duration   time.Duration
 }
 
 // Options 汇总当前请求的下载限制、网络设置和首条匹配的平台配置。
@@ -93,6 +95,31 @@ type File struct {
 	Info Info
 }
 
+// inputLimits 只在最后一次取件放宽字节限制，禁止二次扩大预算。
+func (l Limits) inputLimits() Limits {
+	if l.Bytes > 0 && l.InputBytes > l.Bytes && l.InputBytes <= 200<<20 {
+		l.Bytes = l.InputBytes
+	}
+	l.InputBytes = 0
+	return l
+}
+
+// finishInput 接管已验证的输入；文件本来就能发送时保留原件，否则只留下成功的压缩结果。
+func finishInput(ctx context.Context, file File, dir string, limits Limits) (File, error) {
+	stat, err := os.Stat(file.Path)
+	if err == nil && stat.Size() <= limits.Bytes {
+		return file, nil
+	}
+	defer os.Remove(file.Path)
+	if err != nil {
+		return File{Info: file.Info}, err
+	}
+	start := time.Now()
+	output, err := Compress(ctx, file, dir, limits)
+	diagnostic.Record(ctx, "compress", start, Reason(err))
+	return output, err
+}
+
 // DownloadMP4 将直链内容写到 dir，校验失败时尝试删除临时文件。
 func DownloadMP4(ctx context.Context, client *http.Client, info Info, rawURL string, headers http.Header, dir string, limits Limits) (result File, failure error) {
 	start := time.Now()
@@ -110,7 +137,8 @@ func DownloadMP4(ctx context.Context, client *http.Client, info Info, rawURL str
 		return file, ErrUnavailable
 	}
 	defer resp.Body.Close()
-	if resp.ContentLength > limits.Bytes {
+	input := limits.inputLimits()
+	if resp.ContentLength > input.Bytes {
 		return file, bytelimit.ErrTooLarge
 	}
 	out, err := os.CreateTemp(dir, "video-*.mp4")
@@ -122,12 +150,15 @@ func DownloadMP4(ctx context.Context, client *http.Client, info Info, rawURL str
 			_ = os.Remove(out.Name())
 		}
 	}()
-	copyErr := bytelimit.Copy(out, resp.Body, limits.Bytes)
+	copyErr := bytelimit.Copy(out, resp.Body, input.Bytes)
 	closeErr := out.Close()
 	if copyErr != nil || closeErr != nil {
 		return file, errors.Join(copyErr, closeErr)
 	}
-	file, err = Verify(ctx, file, out.Name(), limits)
+	file, err = Verify(ctx, file, out.Name(), input)
+	if err == nil && input.Bytes > limits.Bytes {
+		return finishInput(ctx, file, dir, limits)
+	}
 	return file, err
 }
 

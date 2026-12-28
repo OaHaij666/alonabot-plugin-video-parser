@@ -32,6 +32,9 @@ func TikTokMP4(ctx context.Context, file video.File, page, dir string, options n
 		"--format", "best[protocol=https][ext=mp4][vcodec^=h264][acodec^=aac]/best[protocol=https][ext=mp4][vcodec^=avc][acodec^=mp4a]",
 		"--max-filesize", strconv.FormatInt(limits.Bytes, 10), "--output", "-",
 	}
+	if limits.Quality > 0 {
+		args = append(args, "--format-sort", "res:"+strconv.Itoa(limits.Quality))
+	}
 	out, err := os.CreateTemp(dir, "tiktok-*.mp4")
 	if err != nil {
 		return file, err

@@ -23,7 +23,7 @@ type Metadata struct {
 	Formats  []video.Format `json:"formats"`
 }
 
-const extractorTemplate = `{"title":%(title)j,"uploader":%(uploader)j,"channel":%(channel)j,"duration":%(duration)j,"is_live":%(is_live)j,"formats":%(formats.:.{url,protocol,ext,vcodec,acodec,http_headers,height,tbr,filesize,filesize_approx})j}`
+const extractorTemplate = `{"title":%(title)j,"uploader":%(uploader)j,"channel":%(channel)j,"duration":%(duration)j,"is_live":%(is_live)j,"formats":%(formats.:.{url,protocol,ext,vcodec,acodec,http_headers,width,height,tbr,filesize,filesize_approx})j}`
 
 // Extract 仅启用 names 中以逗号分隔的提取器，读取首个条目的元数据。
 func Extract(ctx context.Context, names, page, dir string, options network.Options) (Metadata, error) {
