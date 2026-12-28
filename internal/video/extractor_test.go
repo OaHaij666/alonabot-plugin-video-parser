@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -103,6 +104,37 @@ func TestProbeAndRemuxLocalMP4(t *testing.T) {
 			}
 		})
 	}
+	t.Run("parallel_reuse", func(t *testing.T) {
+		v, a, b := videoOnly, audio, broken
+		vs, _ := os.Stat(videoPath)
+		as, _ := os.Stat(audioPath)
+		v.Size, a.Size, b.Size = vs.Size(), as.Size(), as.Size()
+		var videos atomic.Int32
+		started := make(chan struct{})
+		c := &http.Client{Transport: mediaTransport(func(r *http.Request) (*http.Response, error) {
+			switch r.URL.Path {
+			case "/video":
+				videos.Add(1)
+				select {
+				case <-started:
+				case <-r.Context().Done():
+					return nil, r.Context().Err()
+				}
+			case "/broken":
+				close(started)
+			}
+			return trackTransport{"/video": videoPath, "/audio": audioPath}.RoundTrip(r)
+		})}
+		tmp := t.TempDir()
+		got, err := Download(ctx, c, Info{}, []Format{v, b, a}, tmp, limits)
+		if err != nil || videos.Load() != 1 {
+			t.Fatalf("video requests %d, err %v", videos.Load(), err)
+		}
+		checkTracks(t, got.Path, true)
+		if entries, err := os.ReadDir(tmp); err != nil || len(entries) != 1 {
+			t.Fatal("leaked tracks")
+		}
+	})
 	if _, err := Verify(ctx, File{}, file.Path, Limits{Bytes: 1, Duration: limits.Duration}); !errors.Is(err, bytelimit.ErrTooLarge) {
 		t.Fatalf("verification with byte limit returned %v", err)
 	}
@@ -198,5 +230,46 @@ func TestExhaustedDownloadBudget(t *testing.T) {
 	_, err := Download(ctx, c, Info{}, []Format{{URL: "https://media.example/video", Protocol: "https", Ext: "mp4"}}, t.TempDir(), Limits{Bytes: 1 << 20, Duration: time.Minute})
 	if !errors.Is(err, ErrDownloadBudget) || Reason(err) != "timeout" {
 		t.Fatalf("unexpected result %v", err)
+	}
+}
+
+func TestParallelTrackCancel(t *testing.T) {
+	for _, oversize := range []string{"/video", "/audio"} {
+		t.Run(oversize, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+			defer cancel()
+			ready := make(chan struct{})
+			stopped := make(chan struct{})
+			client := &http.Client{Transport: mediaTransport(func(r *http.Request) (*http.Response, error) {
+				if r.URL.Path == oversize {
+					select {
+					case <-ready:
+					case <-ctx.Done():
+						return nil, ctx.Err()
+					}
+					return &http.Response{StatusCode: 200, Body: http.NoBody, ContentLength: 101}, nil
+				}
+				close(ready)
+				<-r.Context().Done()
+				close(stopped)
+				return nil, r.Context().Err()
+			})}
+			tmp := t.TempDir()
+			_, err := Download(ctx, client, Info{}, []Format{
+				{URL: "https://media.example/video", Protocol: "https", Ext: "mp4", VCodec: "avc1", ACodec: "none", Size: 100},
+				{URL: "https://media.example/audio", Protocol: "https", Ext: "m4a", VCodec: "none", ACodec: "aac", Size: 100},
+			}, tmp, Limits{Bytes: 200, Duration: time.Minute})
+			if !errors.Is(err, bytelimit.ErrTooLarge) || ctx.Err() != nil {
+				t.Fatalf("expected prompt size failure: %v", err)
+			}
+			select {
+			case <-stopped:
+			default:
+				t.Fatal("other track not joined")
+			}
+			if entries, err := os.ReadDir(tmp); err != nil || len(entries) != 0 {
+				t.Fatal("leaked tracks")
+			}
+		})
 	}
 }

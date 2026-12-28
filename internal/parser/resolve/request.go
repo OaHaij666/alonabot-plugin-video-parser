@@ -77,6 +77,9 @@ func (a *Request) Page(headers http.Header) (video.File, error) {
 		return page.DownloadPage(r, ref)
 	}
 	file := video.File{Info: Metadata(a.Info, r)}
+	if errors.Is(err, video.ErrRegionUnavailable) {
+		return file, err
+	}
 	for _, failure := range []error{video.ErrHelper, video.ErrFormat, video.ErrBackend} {
 		if errors.Is(a.ExtractorErr, failure) {
 			return file, failure

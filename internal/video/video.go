@@ -31,6 +31,8 @@ var (
 	ErrPlatformPending = errors.New("video parsing is not implemented for this platform")
 	// ErrUnavailable 表示来源未提供可用的视频。
 	ErrUnavailable = errors.New("source did not provide a playable video")
+	// ErrRegionUnavailable 表示站点明确返回了当地服务停止的说明页。
+	ErrRegionUnavailable = errors.New("source returned regional service discontinuation notice")
 	// ErrDuration 表示播放时长超过配置上限。
 	ErrDuration = errors.New("video exceeds the configured duration limit")
 	// ErrFormat 表示媒体或工具输出未通过格式校验。
@@ -56,6 +58,8 @@ func Reason(err error) string {
 		return "invalid_url"
 	case errors.Is(err, ErrBackend):
 		return "backend_failed"
+	case errors.Is(err, ErrRegionUnavailable):
+		return "region_unavailable"
 	case errors.Is(err, ErrUnavailable):
 		return "unavailable"
 	default:

@@ -260,47 +260,109 @@ func audioChoices(formats []Format, limit int64) []Format {
 func (a *access) tryDirect(ctx context.Context, file File, format Format, formats []Format, dir string, limits Limits) (File, error) {
 	ctx, cancel := context.WithTimeout(ctx, trackTimeout)
 	defer cancel()
-	start := time.Now()
-	path, size, err := a.downloadTrack(ctx, format, dir, limits.Bytes)
-	diagnostic.Record(ctx, "fetch_video", start, Reason(err))
-	if err != nil {
-		return file, err
+	// 只有两个轨道都有明确大小时才预留音轨额度，估算值不用于并行决策。
+	var choices []Format
+	if format.ACodec == "none" && format.Size > 0 && format.Size < limits.Bytes {
+		choices = audioChoices(formats, limits.Bytes-format.Size)
+	}
+	var v, firstAudio trackResult
+	parallel := len(choices) > 0 && choices[0].Size > 0
+	if parallel {
+		v, firstAudio = a.fetchPair(ctx, format, choices[0], dir, limits.Bytes, len(choices) > 1)
+		if firstAudio.path != "" {
+			// 视频失败或任务在合并前取消时仍须回收已完成的音轨。
+			defer func() {
+				if firstAudio.path != "" {
+					_ = os.Remove(firstAudio.path)
+				}
+			}()
+		}
+	} else {
+		v = a.fetchTrack(ctx, "fetch_video", format, dir, limits.Bytes)
+	}
+	if v.err != nil {
+		return file, v.err
 	}
 	defer func() {
-		if file.Path != path {
-			_ = os.Remove(path)
+		if file.Path != v.path {
+			_ = os.Remove(v.path)
 		}
 	}()
 	if format.ACodec != "none" {
-		file, err = verify(ctx, file, path, limits, a.requireAudio)
+		var err error
+		file, err = verify(ctx, file, v.path, limits, a.requireAudio)
 		return file, err
 	}
-	// 串行复用视频轨，按实测视频字节限制每次音轨取件，不为并发下载放宽上限。
-	choices := audioChoices(formats, limits.Bytes-size)
+	// 串行路径按视频实际大小选音轨。并行路径若失败，复用视频轨且不重复请求首选地址。
+	if !parallel {
+		choices = audioChoices(formats, limits.Bytes-v.size)
+	}
 	if len(choices) == 0 {
 		return file, bytelimit.ErrTooLarge
 	}
+	var err error
 	for i, audio := range choices {
 		if ctx.Err() != nil {
-			return file, ctx.Err()
+			return file, context.Cause(ctx)
 		}
-		start = time.Now()
-		attempt, stop := attemptContext(ctx, i+1 < len(choices))
-		var audioPath string
-		audioPath, _, err = a.downloadTrack(attempt, audio, dir, limits.Bytes-size)
-		stop()
-		diagnostic.Record(ctx, "fetch_audio", start, Reason(err))
+		track := firstAudio
+		firstAudio.path = ""
+		if !parallel || i > 0 {
+			attempt, stop := attemptContext(ctx, i+1 < len(choices))
+			track = a.fetchTrack(attempt, "fetch_audio", audio, dir, limits.Bytes-v.size)
+			stop()
+		}
+		err = track.err
 		if err != nil {
 			continue
 		}
 		var merged File
-		merged, err = mergeMP4(ctx, file, dir, path, audioPath, limits)
-		_ = os.Remove(audioPath)
+		merged, err = mergeMP4(ctx, file, dir, v.path, track.path, limits)
+		_ = os.Remove(track.path)
 		if !errors.Is(err, ErrUnavailable) && !errors.Is(err, ErrFormat) {
 			return merged, err
 		}
 	}
 	return file, err
+}
+
+type trackResult struct {
+	path string
+	size int64
+	err  error
+}
+
+// fetchPair 只并行一对已知大小的轨道；调用方接管所有成功的文件，即使另一轨失败。
+// 视频失败立即取消音频；若还有备用音轨，首选音频失败不应中断视频。
+func (a *access) fetchPair(ctx context.Context, video, audio Format, dir string, limit int64, hasBackup bool) (trackResult, trackResult) {
+	ctx, abort := context.WithCancelCause(ctx)
+	defer abort(nil)
+	done := make(chan trackResult, 1)
+	go func() {
+		track := a.fetchTrack(ctx, "fetch_audio", audio, dir, audio.Size)
+		if track.err != nil && !hasBackup {
+			abort(track.err)
+		}
+		done <- track
+	}()
+	v := a.fetchTrack(ctx, "fetch_video", video, dir, limit-audio.Size)
+	if v.err != nil {
+		abort(v.err)
+	}
+	// 取消也必须等待写入结束，避免任务目录提前清理。
+	sound := <-done
+	if errors.Is(v.err, context.Canceled) {
+		v.err = context.Cause(ctx)
+	}
+	return v, sound
+}
+
+// fetchTrack 按实际取件时间记录单轨结果，成功文件交由调用方清理。
+func (a *access) fetchTrack(ctx context.Context, stage string, format Format, dir string, limit int64) trackResult {
+	start := time.Now()
+	path, size, err := a.downloadTrack(ctx, format, dir, limit)
+	diagnostic.Record(ctx, stage, start, Reason(err))
+	return trackResult{path, size, err}
 }
 
 func (a *access) downloadTrack(ctx context.Context, format Format, dir string, limit int64) (string, int64, error) {

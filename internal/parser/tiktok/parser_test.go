@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/exception"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/link"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/parser/resolve"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/video"
@@ -50,6 +52,38 @@ func TestExtractorFailureAndChallengePage(t *testing.T) {
 		file, err := a.ExtractThenPage(p.Extractor)
 		if !errors.Is(a.ExtractorErr, video.ErrUnavailable) || !errors.Is(err, video.ErrUnavailable) || page.requests != 1 || file.Path != "" {
 			t.Fatalf("expected one page fallback and no playable video: extractor=%v, result=%v, requests=%d", a.ExtractorErr, err, page.requests)
+		}
+	}
+}
+
+type noticeTransport struct{ target, body string }
+
+func (n noticeTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	if strings.Contains(r.URL.Path, "/video/") {
+		return &http.Response{Request: r, StatusCode: 302, Header: http.Header{"Location": {n.target}}, Body: http.NoBody}, nil
+	}
+	return &http.Response{Request: r, StatusCode: 200, Body: io.NopCloser(strings.NewReader(n.body))}, nil
+}
+
+func TestRegionalNotice(t *testing.T) {
+	const notice = "Service discontinued in Hong Kong"
+	const target = "https://www.tiktok.com/hk/about"
+	for _, tc := range []struct {
+		url, body string
+		expected  bool
+	}{
+		{target, notice, true}, {target + "/?lang=en", notice, true}, {target, "challenge", false}, {"https://example.org/hk/about", notice, false}, {"https://www.tiktok.com/about", notice, false},
+	} {
+		u, _ := url.Parse("https://www.tiktok.com/@scout2015/video/6718335390845095173")
+		item, _ := New().Match(u)
+		req := resolve.Request{Ctx: t.Context(), Item: item, Client: &http.Client{Transport: noticeTransport{tc.url, tc.body}}}
+		_, err := req.Page(nil)
+		if tc.expected {
+			if video.Reason(err) != "region_unavailable" || exception.Fetch(t.Context(), err) != "视频平台提示当前访问地区已停止服务。" {
+				t.Fatalf("unexpected notice: %v", err)
+			}
+		} else if !errors.Is(err, video.ErrUnavailable) {
+			t.Fatalf("false region classification: %v", err)
 		}
 	}
 }
