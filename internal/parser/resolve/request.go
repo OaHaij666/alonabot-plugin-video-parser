@@ -40,29 +40,54 @@ func (a *Request) external() (video.File, error, bool) {
 	if a.Opts.Endpoint == "" {
 		return video.File{}, nil, false
 	}
-	external := diagnostic.Strategy(a.Ctx, "external")
+	services := []video.Resolver{{Endpoint: a.Opts.Endpoint, Token: a.Opts.Token}}
+	services = append(services, a.Opts.Backups[:min(len(a.Opts.Backups), video.MaxResolvers-1)]...)
+	for i, service := range services {
+		if err := a.Ctx.Err(); err != nil {
+			return video.File{Info: a.Info}, err, true
+		}
+		name := "external"
+		if i > 0 {
+			name = fmt.Sprintf("external_%d", i+1)
+		}
+		ctx := diagnostic.Strategy(a.Ctx, name)
+		// 多服务模式下单次请求和媒体取件共同受限，避免首个慢服务耗尽所有回退时间。
+		stop := func() {}
+		if len(services) > 1 {
+			budget := externalTimeout
+			if deadline, ok := ctx.Deadline(); ok {
+				budget = min(budget, time.Until(deadline)/time.Duration(len(services)-i+1))
+			}
+			ctx, stop = context.WithTimeout(ctx, budget)
+		}
+		file, err := a.tryResolver(ctx, service)
+		stop()
+		if Terminal(err) || errors.Is(err, video.ErrHelper) {
+			return file, err, true
+		}
+		if a.Ctx.Err() != nil {
+			return video.File{Info: a.Info}, a.Ctx.Err(), true
+		}
+		a.resolverErr = err
+	}
+	return video.File{}, nil, false
+}
+
+// tryResolver 不向后续服务传递当前服务的标题、作者、时长或鉴权。
+func (a *Request) tryResolver(external context.Context, service video.Resolver) (video.File, error) {
 	start := time.Now()
 	ctx, cancel := context.WithTimeout(external, externalTimeout)
-	r, err := a.resolve(ctx, a.Item, a.Opts)
+	r, err := a.resolve(ctx, a.Item, video.Options{Endpoint: service.Endpoint, Token: service.Token})
 	reason := video.Reason(err)
 	if err != nil && ctx.Err() != nil {
 		reason = diagnostic.Reason(ctx.Err())
 	}
 	diagnostic.Record(ctx, "metadata", start, reason)
 	cancel()
-	if err == nil {
-		a.Info = Metadata(a.Info, r)
-		var file video.File
-		file, err = video.DownloadMP4(external, a.Client, a.Info, r.MediaURL, nil, a.Dir, a.Opts.Limits)
-		if Terminal(err) {
-			return file, err, true
-		}
+	if err != nil {
+		return video.File{Info: a.Info}, err
 	}
-	if a.Ctx.Err() != nil {
-		return video.File{Info: a.Info}, a.Ctx.Err(), true
-	}
-	a.resolverErr = err
-	return video.File{}, nil, false
+	return video.DownloadMP4(external, a.Client, Metadata(a.Info, r), r.MediaURL, nil, a.Dir, a.Opts.Limits)
 }
 
 // Page 尝试公开页面，失败时优先报告先前的工具或服务错误。

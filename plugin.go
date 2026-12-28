@@ -8,14 +8,16 @@ import (
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/handler"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/listener"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/parser"
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/task"
 )
 
-// New 创建独立的插件实例。凭证命令和消息监听器共享同一组平台解析器。
+// New 创建独立的插件实例。命令和消息监听器共享解析器与本实例的任务状态。
 func New() *sdk.Plugin {
 	p := sdk.NewPlugin()
 	factory := parser.NewFactory()
 	config.Register(p, factory)
-	handler.Register(p, factory)
-	listener.Register(p, factory)
+	runner := new(task.Runner)
+	handler.Register(p, factory, runner)
+	listener.Register(p, factory, runner)
 	return p
 }
