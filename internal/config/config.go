@@ -28,15 +28,20 @@ type Config struct {
 	TimeoutSeconds     int
 	DedupSeconds       int
 	MaxConcurrent      int
-	Proxy              string
+	Networks           []sdkconfig.Template
 	Parsers            []sdkconfig.Template
 }
 
-// Register 在启动和热更新时检查基础配置，拒绝重复或无效的客户端凭证。
+// Register 在启动和热更新时检查基础配置，拒绝无效网络策略和客户端凭证。
 func Register(p *sdk.Plugin, factory *parser.Factory) {
+	registerRoutes(p)
 	check := func(view sdkconfig.Config) error {
 		var cfg Config
 		if err := view.Bind(&cfg); err != nil {
+			return err
+		}
+		routes, err := cfg.routes()
+		if err != nil {
 			return err
 		}
 		seen := make(map[string]bool)
@@ -44,6 +49,13 @@ func Register(p *sdk.Plugin, factory *parser.Factory) {
 			platform, err := factory.GetByName(entry.Key())
 			if err != nil {
 				return err
+			}
+			var fields struct{ Route string }
+			if err := entry.Bind(&fields); err != nil {
+				return err
+			}
+			if _, err := routes.lookup(fields.Route); err != nil {
+				return fmt.Errorf("%s: %w", entry.Key(), err)
 			}
 			account, ok := platform.(parser.CredentialParser)
 			if !ok {
@@ -70,9 +82,9 @@ func Register(p *sdk.Plugin, factory *parser.Factory) {
 // AsFile 指示当前会话是否要求以附件发送视频。
 func (v Config) AsFile() bool { return v.Delivery == fileDelivery }
 
-// Options 仅提取首条匹配的服务配置，客户端凭证留在配置层。
+// Options 固定首条匹配的服务和网络设置，客户端凭证留在配置层。
 func (v Config) Options(platform string) (video.Options, error) {
-	var service struct{ Endpoint, Token string }
+	var service struct{ Endpoint, Token, Route string }
 	for _, row := range v.Parsers {
 		if row.Key() == platform {
 			if err := row.Bind(&service); err != nil {
@@ -81,9 +93,17 @@ func (v Config) Options(platform string) (video.Options, error) {
 			break
 		}
 	}
+	routes, err := v.routes()
+	if err != nil {
+		return video.Options{}, err
+	}
+	selected, err := routes.lookup(service.Route)
+	if err != nil {
+		return video.Options{}, err
+	}
 	return video.Options{
 		Limits:   video.Limits{Bytes: v.MaxSizeMiB * bytesPerMiB, Duration: time.Duration(v.MaxDurationSeconds) * time.Second},
-		Proxy:    v.Proxy,
+		Network:  selected,
 		Endpoint: service.Endpoint, Token: service.Token,
 	}, nil
 }

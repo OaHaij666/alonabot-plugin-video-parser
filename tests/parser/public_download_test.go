@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/network"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/parser"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/video"
 )
@@ -31,8 +32,8 @@ func TestDownloadPublicVideo(t *testing.T) {
 		}
 	}
 	file, err := platform.Parse(ctx, item, t.TempDir(), video.Options{
-		Limits: video.Limits{Bytes: maxMiB << 20, Duration: 10 * time.Minute},
-		Proxy:  os.Getenv("VIDEO_TEST_PROXY"),
+		Limits:  video.Limits{Bytes: maxMiB << 20, Duration: 10 * time.Minute},
+		Network: network.Options{Proxy: os.Getenv("VIDEO_TEST_PROXY"), DNS: os.Getenv("VIDEO_TEST_DNS")},
 	})
 	if err != nil {
 		t.Fatalf("%s fixture: %v", item.Platform, err)

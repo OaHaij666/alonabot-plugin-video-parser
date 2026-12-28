@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/bytelimit"
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/network"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/parser/resolve"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/video"
 )
@@ -29,7 +30,7 @@ func TestFetchRejectsRecognitionOnlyPlatforms(t *testing.T) {
 			t.Fatal(err)
 		}
 		file, err := parser.Parse(t.Context(), item, t.TempDir(), video.Options{
-			Proxy: "invalid proxy URL", Endpoint: "https://resolver.example.org/video",
+			Network: network.Options{Proxy: "invalid proxy URL"}, Endpoint: "https://resolver.example.org/video",
 		})
 		if !errors.Is(err, video.ErrPlatformPending) || file != (video.File{}) {
 			t.Fatalf("%s: got %+v, %v", item.Platform, file, err)

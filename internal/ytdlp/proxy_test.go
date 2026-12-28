@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"testing"
+
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/network"
 )
 
 func TestProxyPinsPublicAddressBeforeForwarding(t *testing.T) {
@@ -18,7 +20,7 @@ func TestProxyPinsPublicAddressBeforeForwarding(t *testing.T) {
 	defer upstream.Close()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	local, err := startProxy(ctx, upstream.URL)
+	local, err := startProxy(ctx, network.Options{Proxy: upstream.URL})
 	if err != nil {
 		t.Fatal(err)
 	}

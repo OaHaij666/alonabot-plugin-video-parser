@@ -67,7 +67,7 @@ func CheckURL(u *url.URL) error {
 type dialFunc func(context.Context, string, string) (net.Conn, error)
 
 // dialPublic 拒绝含非公网地址的解析结果，向上游传递校验后的 IP，避免二次解析。
-func dialPublic(ctx context.Context, network, address string, next dialFunc) (net.Conn, error) {
+func dialPublic(ctx context.Context, network, address string, resolver *net.Resolver, next dialFunc) (net.Conn, error) {
 	host, port, err := net.SplitHostPort(address)
 	if err != nil || (port != HTTPSPort && port != httpPort) {
 		return nil, errors.New("unsupported destination")
@@ -77,7 +77,7 @@ func dialPublic(ctx context.Context, network, address string, next dialFunc) (ne
 		return nil, errors.New("destination must be a public host")
 	}
 	lookup, cancel := context.WithTimeout(ctx, dnsTimeout)
-	ips, err := net.DefaultResolver.LookupNetIP(lookup, "ip", host)
+	ips, err := resolver.LookupNetIP(lookup, "ip", host)
 	cancel()
 	if err != nil {
 		return nil, &requestError{"destination lookup failed", err}

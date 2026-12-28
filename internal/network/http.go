@@ -32,14 +32,18 @@ func (e *requestError) Error() string { return e.message }
 func (e *requestError) Unwrap() error { return e.cause }
 
 // NewTransport 让 HTTP 请求和 CONNECT 隧道共用相同的公网拨号策略。
-func NewTransport(operatorProxy string) (*http.Transport, error) {
-	dial, err := upstreamDial(operatorProxy)
+func NewTransport(options Options) (*http.Transport, error) {
+	dial, err := upstreamDial(options.Proxy)
+	if err != nil {
+		return nil, err
+	}
+	resolver, err := newResolver(options.DNS, dial)
 	if err != nil {
 		return nil, err
 	}
 	return &http.Transport{
 		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
-			return dialPublic(ctx, network, address, dial)
+			return dialPublic(ctx, network, address, resolver, dial)
 		},
 		ForceAttemptHTTP2:      true,
 		TLSHandshakeTimeout:    tlsTimeout,
@@ -50,8 +54,8 @@ func NewTransport(operatorProxy string) (*http.Transport, error) {
 }
 
 // NewClient 创建可选用上游代理的公网客户端。调用方负责关闭空闲连接。
-func NewClient(operatorProxy string) (*http.Client, error) {
-	tr, err := NewTransport(operatorProxy)
+func NewClient(options Options) (*http.Client, error) {
+	tr, err := NewTransport(options)
 	if err != nil {
 		return nil, err
 	}

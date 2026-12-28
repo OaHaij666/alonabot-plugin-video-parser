@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/network"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/video"
 )
 
@@ -25,11 +26,11 @@ type Metadata struct {
 const extractorTemplate = `{"title":%(title)j,"uploader":%(uploader)j,"channel":%(channel)j,"duration":%(duration)j,"is_live":%(is_live)j,"formats":%(formats.:.{url,protocol,ext,vcodec,acodec,http_headers,height,tbr,filesize,filesize_approx})j}`
 
 // Extract 仅启用 names 中以逗号分隔的提取器，读取首个条目的元数据。
-func Extract(ctx context.Context, names, page, dir, operatorProxy string) (Metadata, error) {
+func Extract(ctx context.Context, names, page, dir string, options network.Options) (Metadata, error) {
 	var meta Metadata
 	ctx, cancel := context.WithTimeout(ctx, extractTimeout)
 	defer cancel()
-	proxy, err := startProxy(ctx, operatorProxy)
+	proxy, err := startProxy(ctx, options)
 	if err != nil {
 		return meta, fmt.Errorf("%w: %w", video.ErrBackend, err)
 	}

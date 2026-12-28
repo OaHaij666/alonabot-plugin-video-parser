@@ -32,7 +32,7 @@ func TestPublicDestinations(t *testing.T) {
 }
 
 func TestCanceledRequestHidesSignedURL(t *testing.T) {
-	client, err := NewClient("")
+	client, err := NewClient(Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
