@@ -14,11 +14,29 @@ import (
 	"time"
 
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/bytelimit"
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/diagnostic"
 )
 
 // RunHelper 在 dir 中运行本机工具，将标准输出写入 output。
 // 子进程使用独立的配置和缓存目录，避免继承宿主的代理设置和认证信息。
-func RunHelper(ctx context.Context, dir, name string, output io.Writer, args ...string) error {
+func RunHelper(ctx context.Context, dir, name string, output io.Writer, args ...string) (failure error) {
+	start := time.Now()
+	stage := "helper"
+	switch name {
+	case "ffmpeg":
+		stage = "merge"
+	case "ffprobe":
+		stage = "probe"
+	case "yt-dlp":
+		stage = "extractor"
+	}
+	defer func() {
+		reason := Reason(failure)
+		if errors.Is(failure, ErrUnavailable) {
+			reason = "helper_failed"
+		}
+		diagnostic.Record(ctx, stage, start, reason)
+	}()
 	binary, err := exec.LookPath(name)
 	if err != nil {
 		return ErrHelper
@@ -90,7 +108,9 @@ func mp4Input() []string {
 }
 
 // Verify 校验 MP4 的大小、音视频编码和时长。超时长时返回实测时长，仅在成功时设置路径。
-func Verify(ctx context.Context, file File, path string, limits Limits) (File, error) {
+func Verify(ctx context.Context, file File, path string, limits Limits) (result File, failure error) {
+	start := time.Now()
+	defer func() { diagnostic.Record(ctx, "verify", start, Reason(failure)) }()
 	// 1. 排除非普通文件、超大文件和缺少 MP4 文件头的输入。
 	stat, err := os.Lstat(path)
 	if err != nil || !stat.Mode().IsRegular() || stat.Size() <= 0 {

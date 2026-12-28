@@ -12,6 +12,8 @@ import (
 	"net/http"
 	"net/url"
 	"time"
+
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/diagnostic"
 )
 
 const (
@@ -36,8 +38,10 @@ func upstreamDial(raw string) (dialFunc, error) {
 	}
 	proxyAddr := net.JoinHostPort(u.Hostname(), port)
 	return func(ctx context.Context, network, destination string) (net.Conn, error) {
+		start := time.Now()
 		conn, err := directDial(ctx, network, proxyAddr)
 		if err != nil {
+			diagnostic.Record(ctx, "proxy_connect", start, diagnostic.Reason(err))
 			return nil, &requestError{"operator proxy connection failed", err}
 		}
 		result, err := connect(ctx, conn, u, destination)
@@ -50,7 +54,8 @@ func upstreamDial(raw string) (dialFunc, error) {
 }
 
 func connect(ctx context.Context, conn net.Conn, proxy *url.URL, destination string) (net.Conn, error) {
-	deadline := time.Now().Add(proxyConnectTimeout)
+	start := time.Now()
+	deadline := start.Add(proxyConnectTimeout)
 	if t, ok := ctx.Deadline(); ok && t.Before(deadline) {
 		deadline = t
 	}
@@ -60,6 +65,7 @@ func connect(ctx context.Context, conn net.Conn, proxy *url.URL, destination str
 	if proxy.Scheme == "https" {
 		secure := tls.Client(conn, &tls.Config{ServerName: proxy.Hostname(), MinVersion: tls.VersionTLS12})
 		if err := secure.HandshakeContext(ctx); err != nil {
+			diagnostic.Record(ctx, "proxy_tls", start, diagnostic.Reason(err))
 			return nil, &requestError{"operator proxy TLS handshake failed", err}
 		}
 		conn = secure
@@ -80,6 +86,7 @@ func connect(ctx context.Context, conn net.Conn, proxy *url.URL, destination str
 		return nil, &requestError{"invalid operator proxy response", err}
 	}
 	if resp.StatusCode != http.StatusOK {
+		diagnostic.Record(ctx, "proxy_connect", start, fmt.Sprintf("http_%d", resp.StatusCode))
 		return nil, fmt.Errorf("operator proxy CONNECT returned HTTP %d", resp.StatusCode)
 	}
 	if err := conn.SetDeadline(time.Time{}); err != nil {

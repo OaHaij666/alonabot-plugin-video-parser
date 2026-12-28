@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/bytelimit"
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/diagnostic"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/network"
 )
 
@@ -39,6 +40,28 @@ var (
 	// ErrBackend 表示外部解析服务或网络配置不可用。
 	ErrBackend = errors.New("configured video resolver failed")
 )
+
+// Reason 把媒体错误映射成固定诊断码，保留原始错误供调用方决定回退和提示。
+func Reason(err error) string {
+	switch {
+	case errors.Is(err, bytelimit.ErrTooLarge):
+		return "size_limit"
+	case errors.Is(err, ErrDuration):
+		return "duration_limit"
+	case errors.Is(err, ErrHelper):
+		return "helper_missing"
+	case errors.Is(err, ErrFormat):
+		return "invalid_format"
+	case errors.Is(err, network.ErrInvalidURL):
+		return "invalid_url"
+	case errors.Is(err, ErrBackend):
+		return "backend_failed"
+	case errors.Is(err, ErrUnavailable):
+		return "unavailable"
+	default:
+		return diagnostic.Reason(err)
+	}
+}
 
 // Limits 指定文件字节数和播放时长的上限，两者都应为正值。
 type Limits struct {
@@ -67,7 +90,9 @@ type File struct {
 }
 
 // DownloadMP4 将直链内容写到 dir，校验失败时尝试删除临时文件。
-func DownloadMP4(ctx context.Context, client *http.Client, info Info, rawURL string, headers http.Header, dir string, limits Limits) (File, error) {
+func DownloadMP4(ctx context.Context, client *http.Client, info Info, rawURL string, headers http.Header, dir string, limits Limits) (result File, failure error) {
+	start := time.Now()
+	defer func() { diagnostic.Record(ctx, "download_mp4", start, Reason(failure)) }()
 	file := File{Info: info}
 	if info.Duration > limits.Duration {
 		return file, ErrDuration

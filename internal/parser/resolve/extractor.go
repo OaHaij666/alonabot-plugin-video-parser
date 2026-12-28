@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/diagnostic"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/link"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/network"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/video"
@@ -54,8 +55,12 @@ func (a *Request) ExtractPage(strategy Extractor, page string) (video.File, erro
 	}
 
 	// 2. 从提取结果筛除直播和超时长视频，优先使用平台指定的下载方式。
-	meta, err := ytdlp.Extract(a.Ctx, strategy.Names, page, dir, a.Opts.Network)
+	ctx := diagnostic.Strategy(a.Ctx, "yt_dlp")
+	start := time.Now()
+	meta, err := ytdlp.Extract(ctx, strategy.Names, page, dir, a.Opts.Network)
+	diagnostic.Record(ctx, "metadata", start, video.Reason(err))
 	if err == nil {
+		start = time.Now()
 		file.Info.Title = video.CleanMetadata(meta.Title)
 		file.Info.Author = video.CleanMetadata(meta.Uploader)
 		if file.Info.Author == "" {
@@ -65,25 +70,35 @@ func (a *Request) ExtractPage(strategy Extractor, page string) (video.File, erro
 			file.Info.Duration = d
 		}
 		if meta.IsLive {
+			diagnostic.Record(ctx, "filter", start, "live_unsupported")
 			return file, video.ErrUnavailable
 		}
 		if file.Info.Duration > limits.Duration {
+			diagnostic.Record(ctx, "filter", start, video.Reason(video.ErrDuration))
 			return file, video.ErrDuration
 		}
 		if strategy.First != nil {
-			candidate, e := strategy.First(a.Ctx, file, page, dir, a.Opts.Network, limits)
+			first := diagnostic.Strategy(ctx, "session_download")
+			start = time.Now()
+			candidate, e := strategy.First(first, file, page, dir, a.Opts.Network, limits)
+			diagnostic.Record(first, "download", start, video.Reason(e))
 			if Terminal(e) {
 				return candidate, e
 			}
 		}
-		file, err = video.Download(a.Ctx, a.Client, file.Info, meta.Formats, dir, limits)
+		start = time.Now()
+		file, err = video.Download(ctx, a.Client, file.Info, meta.Formats, dir, limits)
+		diagnostic.Record(ctx, "download", start, video.Reason(err))
 	}
 
 	// 3. 按平台策略尝试备用接口。接口也找不到视频时保留原始错误。
 	if strategy.Fallback == nil || err == nil || errors.Is(err, video.ErrDuration) || a.Ctx.Err() != nil {
 		return file, err
 	}
-	candidate, e := strategy.Fallback(a.Ctx, a.Client, file, page, dir, limits)
+	fallback := diagnostic.Strategy(ctx, "platform_api")
+	start = time.Now()
+	candidate, e := strategy.Fallback(fallback, a.Client, file, page, dir, limits)
+	diagnostic.Record(fallback, "resolve", start, video.Reason(e))
 	if errors.Is(e, video.ErrUnavailable) {
 		return candidate, err
 	}
@@ -109,7 +124,7 @@ func (a *Request) ExtractorURL() (*url.URL, error) {
 	}
 	target := item.URL
 	if item.IsShort() {
-		redirectCtx, cancel := context.WithTimeout(a.Ctx, redirectTimeout)
+		redirectCtx, cancel := context.WithTimeout(diagnostic.Strategy(a.Ctx, "short_link"), redirectTimeout)
 		defer cancel()
 		resp, err := network.Get(redirectCtx, a.Client, target, nil)
 		if err != nil {

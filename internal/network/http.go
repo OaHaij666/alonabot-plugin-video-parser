@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/diagnostic"
 	"net"
 	"net/http"
 	"net/url"
@@ -76,9 +77,22 @@ func NewClient(options Options) (*http.Client, error) {
 	}, nil
 }
 
+// Do 在调用方处理响应前记录 HTTP 状态，不读取响应体或输出请求地址。
+func Do(client *http.Client, req *http.Request) (*http.Response, error) {
+	start := time.Now()
+	resp, err := client.Do(req)
+	reason := diagnostic.Reason(err)
+	if err == nil && resp.StatusCode != http.StatusOK {
+		reason = fmt.Sprintf("http_%d", resp.StatusCode)
+	}
+	diagnostic.Record(req.Context(), "http", start, reason)
+	return resp, err
+}
+
 // Get 仅在收到 HTTP 200 时返回响应。调用方须使用仅允许访问公网的客户端，并在读取后关闭响应体。
 func Get(ctx context.Context, client *http.Client, u *url.URL, headers http.Header) (*http.Response, error) {
 	if err := CheckURL(u); err != nil {
+		diagnostic.Record(ctx, "http", time.Now(), "invalid_url")
 		return nil, err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
@@ -92,7 +106,7 @@ func Get(ctx context.Context, client *http.Client, u *url.URL, headers http.Head
 	if req.Header.Get("User-Agent") == "" {
 		req.Header.Set("User-Agent", browserAgent)
 	}
-	resp, err := client.Do(req)
+	resp, err := Do(client, req)
 	if err != nil {
 		return nil, &requestError{"source request failed", err}
 	}

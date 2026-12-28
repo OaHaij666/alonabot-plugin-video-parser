@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/bytelimit"
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/diagnostic"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/link"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/network"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/parser/resolve"
@@ -134,11 +135,15 @@ func douyinPreview(a *resolve.Request) (preview.Result, error) {
 
 // resolve 优先读取移动分享页，再尝试 yt-dlp 和公开页面。
 func (p *Parser) resolve(a *resolve.Request) (video.File, error) {
-	r, err := douyinPreview(a)
+	mobile := *a
+	mobile.Ctx = diagnostic.Strategy(a.Ctx, "mobile_share")
+	start := time.Now()
+	r, err := douyinPreview(&mobile)
+	diagnostic.Record(mobile.Ctx, "metadata", start, video.Reason(err))
 	a.Info = resolve.Metadata(a.Info, r)
 	if err == nil {
 		headers := http.Header{"Referer": {"https://" + shareHost + "/"}, "User-Agent": {douyinMobileAgent}}
-		file, err := video.DownloadMP4(a.Ctx, a.Client, a.Info, r.MediaURL, headers, a.Dir, a.Opts.Limits)
+		file, err := video.DownloadMP4(mobile.Ctx, a.Client, a.Info, r.MediaURL, headers, a.Dir, a.Opts.Limits)
 		if resolve.Terminal(err) || errors.Is(err, video.ErrHelper) {
 			return file, err
 		}

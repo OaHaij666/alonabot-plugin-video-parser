@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/diagnostic"
 	"net"
 	"net/netip"
 	"net/url"
@@ -76,20 +77,26 @@ func dialPublic(ctx context.Context, network, address string, resolver *net.Reso
 	if !strings.Contains(host, ".") && !strings.Contains(host, ":") {
 		return nil, errors.New("destination must be a public host")
 	}
+	start := time.Now()
 	lookup, cancel := context.WithTimeout(ctx, dnsTimeout)
 	ips, err := resolver.LookupNetIP(lookup, "ip", host)
 	cancel()
 	if err != nil {
+		diagnostic.Record(ctx, "dns", start, diagnostic.Reason(err))
 		return nil, &requestError{"destination lookup failed", err}
 	}
 	if len(ips) == 0 {
+		diagnostic.Record(ctx, "dns", start, "empty_answer")
 		return nil, errors.New("no destination addresses")
 	}
 	for _, ip := range ips {
 		if !publicIP(ip) {
+			diagnostic.Record(ctx, "dns", start, "non_public")
 			return nil, errors.New("non-public destination")
 		}
 	}
+	diagnostic.Record(ctx, "dns", start, "ok")
+	start = time.Now()
 	// 部分代理在建立隧道后才发现 IPv6 路由不可达，因此优先尝试 IPv4。
 	for _, ipv4 := range []bool{true, false} {
 		for _, ip := range ips {
@@ -100,9 +107,11 @@ func dialPublic(ctx context.Context, network, address string, resolver *net.Reso
 			var conn net.Conn
 			conn, err = next(ctx, network, net.JoinHostPort(ip.String(), port))
 			if err == nil {
+				diagnostic.Record(ctx, "connect", start, "ok")
 				return conn, nil
 			}
 		}
 	}
+	diagnostic.Record(ctx, "connect", start, diagnostic.Reason(err))
 	return nil, &requestError{"destination connection failed", err}
 }

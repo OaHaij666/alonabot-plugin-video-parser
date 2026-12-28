@@ -8,8 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/bytelimit"
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/diagnostic"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/link"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/network"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/preview"
@@ -38,13 +40,20 @@ func (a *Request) external() (video.File, error, bool) {
 	if a.Opts.Endpoint == "" {
 		return video.File{}, nil, false
 	}
-	ctx, cancel := context.WithTimeout(a.Ctx, externalTimeout)
+	external := diagnostic.Strategy(a.Ctx, "external")
+	start := time.Now()
+	ctx, cancel := context.WithTimeout(external, externalTimeout)
 	r, err := a.resolve(ctx, a.Item, a.Opts)
+	reason := video.Reason(err)
+	if err != nil && ctx.Err() != nil {
+		reason = diagnostic.Reason(ctx.Err())
+	}
+	diagnostic.Record(ctx, "metadata", start, reason)
 	cancel()
 	if err == nil {
 		a.Info = Metadata(a.Info, r)
 		var file video.File
-		file, err = video.DownloadMP4(a.Ctx, a.Client, a.Info, r.MediaURL, nil, a.Dir, a.Opts.Limits)
+		file, err = video.DownloadMP4(external, a.Client, a.Info, r.MediaURL, nil, a.Dir, a.Opts.Limits)
 		if Terminal(err) {
 			return file, err, true
 		}
@@ -61,9 +70,11 @@ func (a *Request) Page(headers http.Header) (video.File, error) {
 	if err := a.Ctx.Err(); err != nil {
 		return video.File{Info: a.Info}, err
 	}
-	r, ref, err := a.ReadPageWithHeaders(a.Ctx, a.Item.URL, headers)
+	page := *a
+	page.Ctx = diagnostic.Strategy(a.Ctx, "page")
+	r, ref, err := page.ReadPageWithHeaders(page.Ctx, page.Item.URL, headers)
 	if err == nil {
-		return a.DownloadPage(r, ref)
+		return page.DownloadPage(r, ref)
 	}
 	file := video.File{Info: Metadata(a.Info, r)}
 	for _, failure := range []error{video.ErrHelper, video.ErrFormat, video.ErrBackend} {
@@ -91,8 +102,10 @@ func Run(ctx context.Context, name string, item link.Link, dir string, opts vide
 		return video.File{}, video.ErrUnavailable
 	}
 	info := video.Info{URL: item.SafeURL()}
+	start := time.Now()
 	client, err := network.NewClient(opts.Network)
 	if err != nil {
+		diagnostic.Record(ctx, "network", start, "invalid_config")
 		return video.File{Info: info}, fmt.Errorf("%w: %w", video.ErrBackend, err)
 	}
 	defer client.CloseIdleConnections()

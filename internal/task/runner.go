@@ -12,6 +12,7 @@ import (
 
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/config"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/delivery"
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/diagnostic"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/exception"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/parser"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/video"
@@ -73,19 +74,27 @@ func (p *Runner) process(c *sdk.ContinuationContext, job request) error {
 	defer func() { p.jobs.finish(key, cooldown) }()
 
 	// 2. 在独立目录中解析视频，下载和上传共用同一超时预算。
+	trace := diagnostic.Start(c, item.Platform)
+	start := time.Now()
 	dir, err := os.MkdirTemp("", tempPrefix)
 	if err != nil {
+		diagnostic.Record(trace, "prepare", start, "temp_dir_failed")
 		return fail(exception.PrepareFailed)
 	}
 	defer func() {
 		if err := os.RemoveAll(dir); err != nil {
-			slog.WarnContext(c, "清理临时视频文件失败", "error", err)
+			slog.WarnContext(trace, "清理临时视频文件失败", "platform", item.Platform)
 		}
 	}()
 
-	ctx, cancel := context.WithTimeout(c, job.timeout)
+	ctx, cancel := context.WithTimeout(trace, job.timeout)
 	defer cancel()
 	file, err := item.Parser.Parse(ctx, item.Link, dir, job.options)
+	reason := video.Reason(err)
+	if err != nil && ctx.Err() != nil {
+		reason = diagnostic.Reason(ctx.Err())
+	}
+	diagnostic.Record(ctx, "parse", start, reason)
 	if err != nil {
 		return fail(exception.Fetch(ctx, err))
 	}
