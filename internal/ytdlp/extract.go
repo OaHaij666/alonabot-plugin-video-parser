@@ -30,7 +30,7 @@ func Extract(ctx context.Context, names, page, dir string, options network.Optio
 	var meta Metadata
 	ctx, cancel := context.WithTimeout(ctx, extractTimeout)
 	defer cancel()
-	proxy, err := startProxy(ctx, options)
+	proxy, err := StartProxy(ctx, options)
 	if err != nil {
 		return meta, fmt.Errorf("%w: %w", video.ErrBackend, err)
 	}

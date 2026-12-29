@@ -35,7 +35,7 @@ func TestAdminParserStatus(t *testing.T) {
 			t.Fatal("状态命令未返回单条消息")
 		}
 		text := r.Sends[0].Text()
-		for _, part := range []string{"0/1", "ffmpeg", "ffprobe", "yt-dlp", "channels：仅识别", "heybox：仅识别", "bilibili：已实现，" + expected} {
+		for _, part := range []string{"0/1", "ffmpeg", "ffprobe", "yt-dlp", "channels：仅识别", "heybox：已实现", "bilibili：已实现，" + expected} {
 			if !strings.Contains(text, part) {
 				t.Fatalf("缺少 %s", part)
 			}

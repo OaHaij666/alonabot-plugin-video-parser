@@ -83,12 +83,14 @@ const MaxResolvers = 3
 
 // Options 保存任务提交时的取件和发送策略快照。
 type Options struct {
-	Limits      Limits
-	Network     network.Options
-	Endpoint    string
-	Token       string // 仅发送给首个解析服务。
-	Backups     []Resolver
-	ShowSummary bool
+	Limits         Limits
+	Network        network.Options
+	Endpoint       string
+	Token          string // 仅发送给首个解析服务。
+	Backups        []Resolver
+	ShowSummary    bool
+	BrowserPath    string // 小黑盒浏览器可执行文件的绝对路径，留空自动发现。
+	DisableBrowser bool   // 禁止为动态帖子启动本机浏览器。
 }
 
 // Info 保存已取得的视频信息，解析失败时可能只有来源网址。

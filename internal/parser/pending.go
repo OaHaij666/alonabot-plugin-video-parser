@@ -22,7 +22,3 @@ func (*pending) Parse(context.Context, link.Link, string, video.Options) (video.
 func channels() *pending {
 	return &pending{link.Rule{ID: "channels", Hosts: []string{"weixin.qq.com"}, Path: regexp.MustCompile(`^/(sph|finder-preview/pages/sph|finder|cgi-bin|web)(/.*)?$`)}}
 }
-
-func heybox() *pending {
-	return &pending{link.Rule{ID: "heybox", Hosts: []string{"xiaoheihe.cn", "heybox.hk"}, Path: regexp.MustCompile(`/bbs/|/share/|/app/bbs|^/[^/]+/?$`)}}
-}

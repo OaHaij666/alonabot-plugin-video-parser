@@ -20,7 +20,7 @@ const TikTok = "TikTok,vm.tiktok"
 func TikTokMP4(ctx context.Context, file video.File, page, dir string, options network.Options, limits video.Limits) (video.File, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	proxy, err := startProxy(ctx, options)
+	proxy, err := StartProxy(ctx, options)
 	if err != nil {
 		return file, fmt.Errorf("%w: %w", video.ErrBackend, err)
 	}
