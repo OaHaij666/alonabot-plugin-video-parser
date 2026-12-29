@@ -83,9 +83,7 @@ func publicConfig(t *testing.T, f *parser.Factory, single string) config.Config 
 	}
 	rows := []map[string]any{}
 	for _, p := range platforms(t, f, scope) {
-		if p.CanResolve() {
-			rows = append(rows, map[string]any{p.Name(): map[string]string{"route": "sample"}})
-		}
+		rows = append(rows, map[string]any{p.Name(): map[string]string{"route": "sample"}})
 	}
 	raw, err := json.Marshal(map[string]any{
 		"networks": []any{map[string]any{"route": map[string]string{"name": "sample", "dns": dns, "proxy": os.Getenv("VIDEO_TEST_PROXY")}}},
@@ -156,11 +154,7 @@ func downloadSample(t *testing.T, f *parser.Factory, p parser.Parser, cfg config
 	if opts.Network.Proxy != "" {
 		r.Network = "proxy"
 	}
-	switch {
-	case !p.CanResolve():
-		r.Status = "recognition_only"
-		return r
-	case raw == "":
+	if raw == "" {
 		r.Status = "missing"
 		return r
 	}

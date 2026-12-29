@@ -33,9 +33,6 @@ type Parser interface {
 	// Match 只检查已规范化的网址，不发起网络请求。
 	Match(*url.URL) (link.Link, bool)
 
-	// CanResolve 区分可下载的平台和仅识别链接的平台。
-	CanResolve() bool
-
 	// Name 返回与链接平台和配置模板一致的标识。
 	Name() string
 
@@ -74,7 +71,6 @@ func NewFactory() *Factory {
 		douyin.New(),
 		kuaishou.New(),
 		qzone.New(),
-		channels(),
 		weibo.New(),
 		xhs.New(),
 		heybox.New(),
@@ -110,7 +106,7 @@ func (f *Factory) GetCredentialParser(name string) CredentialParser {
 	return account
 }
 
-// GetByURL 返回完整网址对应的解析器和规范化链接。仅识别的平台在解析时返回 [video.ErrPlatformPending]。
+// GetByURL 返回完整网址对应的解析器和规范化链接。
 func (f *Factory) GetByURL(rawURL string) (Parser, link.Link, error) {
 	u, ok := link.URL(rawURL)
 	if ok {
@@ -132,10 +128,10 @@ type Match struct {
 // ResolvableURL 只接受具备下载能力的完整链接，供消息实体和分享卡片使用。
 func (f *Factory) ResolvableURL(raw string) (Match, bool) {
 	p, item, err := f.GetByURL(raw)
-	return Match{Parser: p, Link: item}, err == nil && p.CanResolve()
+	return Match{Parser: p, Link: item}, err == nil
 }
 
-// FindResolvable 跳过仅识别的平台，直到找到首个有下载策略的链接。
+// FindResolvable 按正文顺序返回首个受支持的链接。
 func (f *Factory) FindResolvable(text string) (Match, bool) {
 	return link.Find(text, f.ResolvableURL)
 }

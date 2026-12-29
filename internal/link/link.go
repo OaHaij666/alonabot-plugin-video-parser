@@ -39,9 +39,6 @@ func (r *Rule) Name() string { return r.ID }
 // MatchesName 接受小写平台标识和命令别名。
 func (r *Rule) MatchesName(name string) bool { return name == r.ID || slices.Contains(r.Aliases, name) }
 
-// CanResolve 默认允许下载，仅识别的平台覆盖此方法。
-func (*Rule) CanResolve() bool { return true }
-
 // Match 检查来自 [URL] 的地址，匹配时保留平台规则供后续解析使用。
 func (r *Rule) Match(u *url.URL) (Link, bool) {
 	if !hostIn(u.Host, r.Hosts) || !r.Path.MatchString(u.Path) || r.Valid != nil && !r.Valid(u.Host, u) {

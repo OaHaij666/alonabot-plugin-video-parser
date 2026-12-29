@@ -14,29 +14,9 @@ import (
 	"time"
 
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/bytelimit"
-	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/network"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/parser/resolve"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/video"
 )
-
-func TestFetchRejectsRecognitionOnlyPlatforms(t *testing.T) {
-	for _, raw := range []string{"https://weixin.qq.com/sph/example", "https://channels.weixin.qq.com/finder-preview/pages/sph?id=example"} {
-		item, ok := match(raw)
-		if !ok {
-			t.Fatalf("link recognition failed for %s", raw)
-		}
-		parser, err := NewFactory().GetByName(item.Platform)
-		if err != nil {
-			t.Fatal(err)
-		}
-		file, err := parser.Parse(t.Context(), item, t.TempDir(), video.Options{
-			Network: network.Options{Proxy: "invalid proxy URL"}, Endpoint: "https://resolver.example.org/video",
-		})
-		if !errors.Is(err, video.ErrPlatformPending) || file != (video.File{}) {
-			t.Fatalf("%s: got %+v, %v", item.Platform, file, err)
-		}
-	}
-}
 
 func TestFetchFromAuthorizedResolver(t *testing.T) {
 	for _, helper := range []string{"ffmpeg", "ffprobe"} {
