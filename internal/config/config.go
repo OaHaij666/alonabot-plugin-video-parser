@@ -78,6 +78,10 @@ func (v Config) Allowed(platform string) bool { return !slices.Contains(v.Disabl
 // Options 固定首条匹配的服务和网络设置，客户端凭证留在配置层。
 func (v Config) Options(platform string) (video.Options, error) {
 	var service struct{ Endpoint, Token, Route string }
+	var browser struct {
+		BrowserPath    string
+		DisableBrowser bool
+	}
 	var backups []video.Resolver
 	first := true
 	for _, row := range v.Parsers {
@@ -90,6 +94,11 @@ func (v Config) Options(platform string) (video.Options, error) {
 		}
 		if first {
 			service = fields
+			if platform == "heybox" {
+				if err := row.Bind(&browser); err != nil {
+					return video.Options{}, err
+				}
+			}
 			first = false
 			if !v.ResolverFallback {
 				break
@@ -134,8 +143,9 @@ func (v Config) Options(platform string) (video.Options, error) {
 		limits.InputBytes = v.MaxInputMiB * bytesPerMiB
 	}
 	return video.Options{
-		Limits:   limits,
-		Network:  selected,
+		Limits:      limits,
+		Network:     selected,
+		BrowserPath: browser.BrowserPath, DisableBrowser: browser.DisableBrowser,
 		Endpoint: service.Endpoint, Token: service.Token, Backups: backups, ShowSummary: v.ShowSummary,
 	}, nil
 }

@@ -20,7 +20,7 @@ import (
 )
 
 func TestFetchRejectsRecognitionOnlyPlatforms(t *testing.T) {
-	for _, raw := range []string{"https://weixin.qq.com/sph/example", "https://www.xiaoheihe.cn/app/bbs/link/123456"} {
+	for _, raw := range []string{"https://weixin.qq.com/sph/example", "https://channels.weixin.qq.com/finder-preview/pages/sph?id=example"} {
 		item, ok := match(raw)
 		if !ok {
 			t.Fatalf("link recognition failed for %s", raw)

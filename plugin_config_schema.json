@@ -10,8 +10,8 @@
     "type": "list",
     "description": "关闭解析的平台",
     "hint": "未选择的平台默认开启。Profile 替换整份列表。",
-    "options": ["bilibili", "acfun", "douyin", "kuaishou", "qzone", "weibo", "xhs", "zhihu", "tiktok", "youtube", "instagram", "twitter"],
-    "labels": ["哔哩哔哩", "AcFun", "抖音", "快手", "QQ 空间", "微博", "小红书", "知乎", "TikTok", "YouTube", "Instagram", "X / Twitter"],
+    "options": ["bilibili", "acfun", "douyin", "kuaishou", "qzone", "weibo", "xhs", "heybox", "zhihu", "tiktok", "youtube", "instagram", "twitter"],
+    "labels": ["哔哩哔哩", "AcFun", "抖音", "快手", "QQ 空间", "微博", "小红书", "小黑盒", "知乎", "TikTok", "YouTube", "Instagram", "X / Twitter"],
     "default": [],
     "profile": true,
     "reload": "hot"
@@ -332,6 +332,39 @@
       "xhs": {
         "name": "小红书",
         "items": {
+          "route": {
+            "type": "string",
+            "description": "网络策略",
+            "options_from": {"source": "alonabot-plugin-video-parser/routes"},
+            "default": "direct"
+          },
+          "endpoint": {
+            "type": "string",
+            "description": "授权的 HTTPS 解析服务地址",
+            "hint": "选填。填写管理员运营或信任的公网 HTTPS 服务地址。",
+            "default": ""
+          },
+          "token": {
+            "type": "string",
+            "description": "解析服务访问令牌",
+            "secret": true
+          }
+        }
+      },
+      "heybox": {
+        "name": "小黑盒",
+        "items": {
+          "disable_browser": {
+            "type": "bool",
+            "description": "禁止使用本机浏览器渲染动态帖子",
+            "default": false
+          },
+          "browser_path": {
+            "type": "string",
+            "description": "浏览器可执行文件的绝对路径",
+            "hint": "留空自动查找已安装的 Chrome、Chromium 或 Edge，不自动下载。",
+            "default": ""
+          },
           "route": {
             "type": "string",
             "description": "网络策略",

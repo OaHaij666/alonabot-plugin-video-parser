@@ -24,7 +24,7 @@ alonabot check .
 | 微信视频号 | 仅保留链接识别入口。 |
 | 微博 | 已用移动端博文 `4189191225395228` 取得并校验 MP4。 |
 | 小红书 | 已匿名下载并校验笔记 `69ce30d3000000002100791c` 的 35.78 秒 MP4。部分样例只返回标题或登录页。[样例来源](https://github.com/yt-dlp/yt-dlp/issues/16519) |
-| 小黑盒 | 仅保留链接识别入口。 |
+| 小黑盒 | 已用插件入口下载并校验 `9aec73094aca`（1920×1200，38.6 秒）与 `4a0173103497`（1920×1080，35.0 秒）两条公开视频，均为 H.264/AAC，各连续 3 轮通过，无需浏览器。离线覆盖分享编号、游客接口、页面 MP4、正文筛选、浏览器发现和禁用。 |
 | 知乎 | 已用独立视频 `1342930761977176064` 下载并校验 MP4。专栏、回答、想法走公开页面视频来源提取。 |
 | TikTok | 已用 `6984138651336838402` 经插件下载并校验 18.67 秒 MP4。复测时 `https://dns.google/resolve` 未取得媒体，改用 `https://8.8.8.8/resolve` 后通过。 |
 | YouTube | `jNQXAC9IVRw` 完整下载并校验为 19 秒 MP4。较长样例曾遇到音轨取件超时。 |
@@ -69,7 +69,7 @@ env VIDEO_TEST_PUBLIC=1 VIDEO_TEST_PLATFORMS=bilibili,instagram,twitter \
 
 - B 站公开合集 `BV1et411b73Z` 共 314 集。默认 40 MiB、45 秒直连实测 P284 与 P286 分别为 163.70、116.33 秒，对应公开详情的 164、117 秒，均为 H.264/AAC；越界 P315 未返回媒体。默认与显式 P1 使用同一去重键，其他分集独立。不同短链在展开前不推断为同一作品。
 - [B 站视频动态](https://t.bilibili.com/1282059312837951512)、[转发动态](https://t.bilibili.com/1280539199371477012)及[图文对照](https://t.bilibili.com/1282024399080259608)匿名详情均返回 `-352`，同一出口带有效登录态后均返回 `0`。前两条分别定位到 `BV1J8UKzoEa4`、`BV1voCLzaEbf`，这两个稿件的匿名播放查询均返回一条流；图文无视频。随后在临时 Core 中直接用两个 BV 号完整游客下载并经 ffprobe 验证，均为 1280×720 H.264/AAC（60.01 秒、268.27 秒）。这两步未合并为一次动态分享触发的真实聊天投递。
-- [视频号分享](https://weixin.qq.com/sph/AuCZlx1A3C)和[图文对照](https://weixin.qq.com/sph/AKYKNxmZVb)均跳到官方预览页，匿名 HTML 内容相同。[小黑盒帖子](https://www.xiaoheihe.cn/app/bbs/link/187550351)和[分享链接](https://www.xiaoheihe.cn/bbs/post_share?link_id=31607282a342)也只返回相同的页面框架。未取得可验证的直链，保留仅识别行为，不推断浏览器渲染后的结果。样例来自[参考项目的公开测试清单](https://github.com/Zhalstar/astrbot_plugin_parser/blob/cbac0fe4263b4b1df3fa63ad71df9d357dd028a3/tests/parsers/cases.toml)。
+- [视频号分享](https://weixin.qq.com/sph/AuCZlx1A3C)和[图文对照](https://weixin.qq.com/sph/AKYKNxmZVb)均跳到官方预览页，匿名 HTML 内容相同。[小黑盒帖子](https://www.xiaoheihe.cn/app/bbs/link/187550351)和[分享链接](https://www.xiaoheihe.cn/bbs/post_share?link_id=31607282a342)也只返回相同的页面框架。这组静态页面未提供可验证的直链，不能由空框架判定帖子为图文或已删除。样例来自[参考项目的公开测试清单](https://github.com/Zhalstar/astrbot_plugin_parser/blob/cbac0fe4263b4b1df3fa63ad71df9d357dd028a3/tests/parsers/cases.toml)。
 
 ## B 站登录验证
 

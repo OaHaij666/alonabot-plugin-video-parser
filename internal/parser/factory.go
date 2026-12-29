@@ -15,6 +15,7 @@ import (
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/parser/acfun"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/parser/bilibili"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/parser/douyin"
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/parser/heybox"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/parser/instagram"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/parser/kuaishou"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/parser/qzone"
@@ -76,7 +77,7 @@ func NewFactory() *Factory {
 		channels(),
 		weibo.New(),
 		xhs.New(),
-		heybox(),
+		heybox.New(),
 		zhihu.New(),
 		tiktok.New(),
 		youtube.New(),

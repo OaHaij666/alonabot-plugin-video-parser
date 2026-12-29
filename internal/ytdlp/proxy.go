@@ -11,8 +11,8 @@ import (
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/network"
 )
 
-// startProxy 为本次 yt-dlp 进程启动回环代理，任务结束时关闭监听和空闲连接。
-func startProxy(ctx context.Context, options network.Options) (string, error) {
+// StartProxy 为外部工具启动回环代理。调用方须在任务结束时取消 ctx，关闭监听和连接。
+func StartProxy(ctx context.Context, options network.Options) (string, error) {
 	transport, err := network.NewTransport(options)
 	if err != nil {
 		return "", err
