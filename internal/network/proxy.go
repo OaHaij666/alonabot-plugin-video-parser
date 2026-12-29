@@ -11,6 +11,8 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/diagnostic"
@@ -21,16 +23,27 @@ const (
 	maxConnectHeaders   = 32 << 10
 )
 
+// CheckProxy 与实际拨号共用地址解析规则，只检查格式，不连接代理。
+func CheckProxy(raw string) error {
+	_, err := upstreamDial(raw)
+	return err
+}
+
 func upstreamDial(raw string) (dialFunc, error) {
 	if raw == "" {
 		return directDial, nil
 	}
 	u, err := url.Parse(raw)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" {
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.HasSuffix(u.Host, ":") {
 		return nil, errors.New("invalid operator proxy URL")
 	}
 	port := u.Port()
-	if port == "" {
+	if port != "" {
+		n, err := strconv.ParseUint(port, 10, 16)
+		if err != nil || n == 0 {
+			return nil, errors.New("invalid operator proxy port")
+		}
+	} else {
 		port = httpPort
 		if u.Scheme == "https" {
 			port = HTTPSPort

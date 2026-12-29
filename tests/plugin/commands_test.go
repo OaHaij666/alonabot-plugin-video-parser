@@ -1,6 +1,7 @@
 package plugin_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/AlonaBot/AlonaBot/plugintest"
@@ -65,6 +66,47 @@ func TestAdminPermissionsAndCredentialRemoval(t *testing.T) {
 	}
 	if opts.Endpoint != "https://example.org" || opts.Token != "first" {
 		t.Fatal("退出影响了其他解析器的服务配置")
+	}
+}
+
+func TestHiddenSettingsAndRejectedUpdates(t *testing.T) {
+	const fixture = `{"compress_oversize":true,"max_input_mib":150,"networks":[{"route":{"name":"a","dns":"google"}}]}`
+	p := plugin.New()
+	plugintest.New(t).Plugin(p).Config(p, fixture).Start()
+	// 隐藏的浏览器路径应保留，只有启用浏览器时才要求绝对路径。
+	if err := p.UpdateConfig(map[string]any{
+		"compress_oversize": false,
+		"parsers":           []any{map[string]any{"heybox": map[string]any{"disable_browser": true, "browser_path": "relative/chrome"}}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	check := func() {
+		t.Helper()
+		v := p.Config()
+		routes, rows := v.TemplateList("networks"), v.TemplateList("parsers")
+		if v.Bool("compress_oversize") || v.Int("max_input_mib") != 150 || len(routes) != 1 || routes[0].String("dns") != "google" ||
+			len(rows) != 1 || rows[0].Key() != "heybox" || !rows[0].Bool("disable_browser") || rows[0].String("browser_path") != "relative/chrome" {
+			t.Fatal("隐藏字段丢失或旧配置被覆盖")
+		}
+	}
+	check()
+	for _, tc := range []struct {
+		field, kind string
+		values      map[string]any
+	}{
+		{"networks", "route", map[string]any{"name": "a", "proxy": "socks5://user:fixture-secret@localhost:7890"}},
+		{"parsers", "douyin", map[string]any{"endpoint": "http://example.org/fixture-secret", "token": "fixture-secret"}},
+		{"parsers", "heybox", map[string]any{"disable_browser": false, "browser_path": "relative/fixture-secret"}},
+	} {
+		err := p.UpdateConfig(map[string]any{tc.field: []any{map[string]any{tc.kind: tc.values}}})
+		if err == nil {
+			t.Errorf("%s 未拒绝无效配置", tc.kind)
+			continue
+		}
+		if strings.Contains(err.Error(), "fixture-secret") {
+			t.Errorf("%s 错误回显了敏感内容", tc.kind)
+		}
+		check()
 	}
 }
 

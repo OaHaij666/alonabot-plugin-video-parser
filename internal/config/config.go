@@ -34,7 +34,10 @@ type Config struct {
 	DedupSeconds             int
 	MaxConcurrent            int
 	Networks                 []sdkconfig.Template
-	Parsers                  []sdkconfig.Template
+	Parsers                  []sdkconfig.Template // 兼容旧版按平台配置的服务。
+	Resolvers                []sdkconfig.Template
+	HeyboxDisableBrowser     bool
+	HeyboxBrowserPath        string
 	ShowSummary              bool
 	ResolverFallback         bool
 }
@@ -47,26 +50,11 @@ func Register(p *sdk.Plugin, factory *parser.Factory) {
 		if err := view.Bind(&cfg); err != nil {
 			return err
 		}
-		routes, err := cfg.routes()
-		if err != nil {
-			return err
-		}
 		if err := factory.GetCredentialParser("bilibili").ValidateCredential(BilibiliSession(view)); err != nil {
 			return err
 		}
-		for _, entry := range cfg.Parsers {
-			if _, err := factory.GetByName(entry.Key()); err != nil {
-				return err
-			}
-			var fields struct{ Route string }
-			if err := entry.Bind(&fields); err != nil {
-				return err
-			}
-			if _, err := routes.lookup(fields.Route); err != nil {
-				return fmt.Errorf("%s: %w", entry.Key(), err)
-			}
-		}
-		return nil
+		_, err := cfg.platformOptions()
+		return err
 	}
 	p.OnStart(func(context.Context) error { return check(p.Config()) })
 	p.OnConfigChanged(func(_ context.Context, change sdkconfig.Change) error { return check(change.New) })
@@ -75,56 +63,23 @@ func Register(p *sdk.Plugin, factory *parser.Factory) {
 // Allowed 只检查当前配置的禁用列表，整体开关由会话层决定。
 func (v Config) Allowed(platform string) bool { return !slices.Contains(v.DisabledPlatforms, platform) }
 
-// Options 固定首条匹配的服务和网络设置，客户端凭证留在配置层。
+// Options 固定一个平台的网络、服务和媒体策略，不携带客户端登录态。
 func (v Config) Options(platform string) (video.Options, error) {
-	var service struct{ Endpoint, Token, Route string }
-	var browser struct {
-		BrowserPath    string
-		DisableBrowser bool
-	}
-	var backups []video.Resolver
-	first := true
-	for _, row := range v.Parsers {
-		if row.Key() != platform {
-			continue
-		}
-		var fields struct{ Endpoint, Token, Route string }
-		if err := row.Bind(&fields); err != nil {
-			return video.Options{}, err
-		}
-		if first {
-			service = fields
-			if platform == "heybox" {
-				if err := row.Bind(&browser); err != nil {
-					return video.Options{}, err
-				}
-			}
-			first = false
-			if !v.ResolverFallback {
-				break
-			}
-			continue
-		}
-		if fields.Endpoint == "" {
-			continue
-		}
-		if service.Endpoint == "" {
-			service.Endpoint, service.Token = fields.Endpoint, fields.Token
-			continue
-		}
-		backups = append(backups, video.Resolver{Endpoint: fields.Endpoint, Token: fields.Token})
-		if len(backups) == video.MaxResolvers-1 {
-			break
-		}
-	}
-	routes, err := v.routes()
+	all, err := v.platformOptions()
 	if err != nil {
 		return video.Options{}, err
 	}
-	selected, err := routes.lookup(service.Route)
-	if err != nil {
-		return video.Options{}, err
+	opts := all[platform]
+	if opts.Network.DNS == "" {
+		opts.Network.DNS = "system"
 	}
+	opts.ShowSummary = v.ShowSummary
+	opts.Limits, err = v.Limits()
+	return opts, err
+}
+
+// Limits 将会话偏好收紧到全局上限，供任务和管理命令共用。
+func (v Config) Limits() (video.Limits, error) {
 	size, duration := v.MaxSizeMiB, v.MaxDurationSeconds
 	if v.PreferredSizeMiB > 0 {
 		size = min(size, v.PreferredSizeMiB)
@@ -134,18 +89,14 @@ func (v Config) Options(platform string) (video.Options, error) {
 	}
 	limits := video.Limits{Bytes: size * bytesPerMiB, Duration: time.Duration(duration) * time.Second}
 	if v.Quality != "" && v.Quality != "auto" {
-		limits.Quality, err = strconv.Atoi(v.Quality)
+		quality, err := strconv.Atoi(v.Quality)
 		if err != nil {
-			return video.Options{}, fmt.Errorf("invalid quality preference")
+			return video.Limits{}, fmt.Errorf("invalid quality preference")
 		}
+		limits.Quality = quality
 	}
 	if v.CompressOversize && v.MaxInputMiB > size && v.MaxInputMiB <= 200 {
 		limits.InputBytes = v.MaxInputMiB * bytesPerMiB
 	}
-	return video.Options{
-		Limits:      limits,
-		Network:     selected,
-		BrowserPath: browser.BrowserPath, DisableBrowser: browser.DisableBrowser,
-		Endpoint: service.Endpoint, Token: service.Token, Backups: backups, ShowSummary: v.ShowSummary,
-	}, nil
+	return limits, nil
 }

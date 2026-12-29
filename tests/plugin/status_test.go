@@ -20,13 +20,15 @@ import (
 
 func TestAdminParserStatus(t *testing.T) {
 	p := plugin.New()
-	const fixture = `{"max_concurrent":1,"networks":[{"route":{"name":"hidden-route","proxy":"invalid-secret"}}],"parsers":[{"bilibili":{"route":"hidden-route"}}]}`
+	fixture := offlineConfig(t, map[string]any{"max_concurrent": 1, "bilibili_sessdata": "hidden-secret"})
 	owner := plugintest.User{ID: "admin"}
 	room := plugintest.Group("room")
 	h := plugintest.New(t).Plugin(p).Admin(owner.ID).Config(p, fixture).Start()
-	denied := h.Text(room, plugintest.User{ID: "member"}, "/解析状态")
-	if len(denied.Sends) != 0 || len(denied.Diagnostics) != 1 || errcode.Of(denied.Diagnostics[0].Err) != errcode.PermissionDenied {
-		t.Fatal("普通成员不应获得解析状态")
+	for _, cmd := range []string{"/解析状态", "/恢复默认解析"} {
+		denied := h.Text(room, plugintest.User{ID: "member"}, cmd)
+		if len(denied.Sends) != 0 || len(denied.Diagnostics) != 1 || errcode.Of(denied.Diagnostics[0].Err) != errcode.PermissionDenied {
+			t.Fatalf("普通成员不应获准执行 %s", cmd)
+		}
 	}
 	check := func(expected string) {
 		t.Helper()
@@ -35,20 +37,22 @@ func TestAdminParserStatus(t *testing.T) {
 			t.Fatal("状态命令未返回单条消息")
 		}
 		text := r.Sends[0].Text()
-		for _, part := range []string{"0/1", "ffmpeg", "ffprobe", "yt-dlp", "heybox：已实现", "bilibili：已实现，" + expected} {
+		for _, part := range []string{
+			"自动解析和引用解析：开启（跟随 Profile 或基础配置）", "禁用平台：无", "发送方式：视频消息", "清晰度偏好：自动", "发送上限：40 MiB，600 秒",
+			"0/1", "ffmpeg", "ffprobe", "yt-dlp", "heybox：已实现", "bilibili：已实现，" + expected,
+		} {
 			if !strings.Contains(text, part) {
 				t.Fatalf("缺少 %s", part)
 			}
 		}
-		for _, part := range []string{"invalid-secret", "hidden-route", "www.bilibili.com", "private-param"} {
+		for _, part := range []string{"hidden-secret", "hidden-route", "127.0.0.1", "www.bilibili.com", "private-param"} {
 			if strings.Contains(text, part) {
 				t.Fatal("状态命令泄漏私有信息")
 			}
 		}
 	}
 	check("未测试")
-	// 无效代理在发出网络请求前失败，仍应记录一次真实解析尝试。
-	h.Text(room, owner, "https://www.bilibili.com/video/av1?foo=private-param").RequireReply(t, "配置的解析服务无法处理此链接。")
+	h.Text(room, owner, "https://www.bilibili.com/video/av1?foo=private-param").RequireReply(t, offlineFailure)
 	check("失败")
 }
 

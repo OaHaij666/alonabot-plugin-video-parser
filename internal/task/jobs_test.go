@@ -26,6 +26,27 @@ func TestDynamicAndOriginalShareJobGate(t *testing.T) {
 	}
 }
 
+func TestLowerConcurrencyKeepsRunningBatches(t *testing.T) {
+	var gate jobGate
+	now := time.Now()
+	a, b, c := jobKey{video: "a"}, jobKey{video: "b"}, jobKey{video: "c"}
+	if gate.start(a, 2, now) != jobStarted || gate.start(b, 2, now) != jobStarted {
+		t.Fatal("启动两个批次失败")
+	}
+	if gate.start(c, 1, now) != jobBusy || gate.running != 2 {
+		t.Fatal("调低上限不应中断在途批次")
+	}
+	gate.finish(a, time.Minute)
+	if gate.start(c, 1, now) != jobBusy {
+		t.Fatal("达到新上限时不应启动批次")
+	}
+	gate.finish(b, 0)
+	if gate.start(a, 1, now) != jobDuplicate || gate.start(c, 1, now) != jobStarted {
+		t.Fatal("并发恢复后旧冷却仍应生效")
+	}
+	gate.finish(c, 0)
+}
+
 func TestJobGate(t *testing.T) {
 	var gate jobGate
 	now := time.Now()

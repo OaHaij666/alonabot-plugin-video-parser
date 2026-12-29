@@ -20,25 +20,36 @@ const (
 type routeTable map[string]network.Options
 
 // routes 只解析当前配置快照，不在插件实例间缓存代理凭证。
-func (v Config) routes() (routeTable, error) {
+func (v Config) routes() (routeTable, map[string]string, error) {
 	routes := routeTable{directRoute: {DNS: "system"}}
+	bindings := make(map[string]string)
 	for i, row := range v.Networks {
 		var fields struct {
 			Name, Proxy string
+			Platforms   []string
 			DNS         string `config:"dns"`
 		}
 		if err := row.Bind(&fields); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if fields.Name == "" || strings.TrimSpace(fields.Name) != fields.Name {
-			return nil, fmt.Errorf("第 %d 个网络模板名称为空或含首尾空白", i+1)
+			return nil, nil, fmt.Errorf("第 %d 个网络模板名称为空或含首尾空白", i+1)
 		}
 		if _, exists := routes[fields.Name]; exists || fields.Name == directLabel {
-			return nil, fmt.Errorf("第 %d 个网络模板名称重复或已保留", i+1)
+			return nil, nil, fmt.Errorf("第 %d 个网络模板名称重复或已保留", i+1)
+		}
+		if err := network.CheckProxy(fields.Proxy); err != nil {
+			return nil, nil, fmt.Errorf("网络模板第 %d 行 proxy：请填写有效的 HTTP/HTTPS 代理地址", i+1)
+		}
+		for _, id := range fields.Platforms {
+			if _, exists := bindings[id]; exists {
+				return nil, nil, fmt.Errorf("网络模板第 %d 行 platforms：%s 已绑定网络策略", i+1, id)
+			}
+			bindings[id] = fields.Name
 		}
 		routes[fields.Name] = network.Options{Proxy: fields.Proxy, DNS: fields.DNS}
 	}
-	return routes, nil
+	return routes, bindings, nil
 }
 
 // lookup 仅在未指定路线时使用默认出口，不替换失效的引用。
@@ -60,7 +71,7 @@ func registerRoutes(p *sdk.Plugin) {
 		if err := p.Config().Bind(&cfg); err != nil {
 			return options.Page{}, err
 		}
-		routes, err := cfg.routes()
+		routes, _, err := cfg.routes()
 		if err != nil {
 			return options.Page{}, err
 		}

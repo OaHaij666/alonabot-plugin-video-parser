@@ -2,9 +2,10 @@
   "auto_parse": {
     "type": "bool",
     "description": "自动解析链接和分享卡片",
-    "hint": "会话内的启用和关闭命令优先生效。",
+    "hint": "同时控制引用消息的 /解析。会话命令优先，/恢复默认解析 可恢复继承。",
     "default": true,
-    "profile": true
+    "profile": true,
+    "reload": "hot"
   },
   "disabled_platforms": {
     "type": "list",
@@ -16,48 +17,27 @@
     "profile": true,
     "reload": "hot"
   },
-  "preferred_size_mib": {
-    "type": "int",
-    "description": "会话发送大小偏好（MiB）",
-    "hint": "0 使用全局上限，只能收紧。",
-    "default": 0,
-    "slider": {"min": 0, "max": 100, "step": 1},
-    "profile": true,
-    "reload": "hot"
-  },
-  "preferred_duration_seconds": {
-    "type": "int",
-    "description": "会话时长偏好（秒）",
-    "hint": "0 使用全局上限，只能收紧。",
-    "default": 0,
-    "slider": {"min": 0, "max": 3600, "step": 1},
-    "profile": true,
-    "reload": "hot"
-  },
   "max_links": {
     "type": "int",
     "description": "每条消息最多解析的不同作品数",
     "hint": "按出现顺序逐条处理，禁用平台和重复链接不占名额。",
     "default": 1,
-    "slider": {"min": 1, "max": 3, "step": 1},
+    "slider": {
+      "min": 1,
+      "max": 3,
+      "step": 1
+    },
     "reload": "hot"
   },
   "delivery": {
     "type": "string",
     "description": "视频发送方式",
     "hint": "如果聊天平台无法播放视频消息，可改为发送 MP4 文件。",
-    "options": [
-      "video",
-      "file",
-      "video_fallback"
-    ],
-    "labels": [
-      "视频消息",
-      "MP4 文件",
-      "视频不支持或明确拒收时改发附件"
-    ],
+    "options": ["video", "file", "video_fallback"],
+    "labels": ["视频消息", "MP4 文件", "视频不支持或明确拒收时改发附件"],
     "default": "video",
-    "profile": true
+    "profile": true,
+    "reload": "hot"
   },
   "quality": {
     "type": "string",
@@ -69,40 +49,35 @@
     "profile": true,
     "reload": "hot"
   },
-  "compress_oversize": {
+  "show_summary": {
     "type": "bool",
-    "description": "超限时允许本地压缩",
-    "hint": "先尝试可用的小体积候选。压缩需要 FFmpeg，消耗额外 CPU 和磁盘，仍受任务超时约束。",
+    "description": "媒体确认送达后附上文字摘要",
+    "hint": "仅使用现有标题、作者和时长。摘要单独发送，失败不重发媒体。",
     "default": false,
-    "reload": "hot"
-  },
-  "max_input_mib": {
-    "type": "int",
-    "description": "压缩输入上限（MiB）",
-    "hint": "仅启用压缩时生效。不高于发送上限时不扩大取件范围。",
-    "default": 120,
-    "slider": {"min": 1, "max": 200, "step": 1},
+    "profile": true,
     "reload": "hot"
   },
   "max_size_mib": {
     "type": "int",
-    "description": "视频大小上限（MiB）",
+    "description": "全局最大发送大小（MiB）",
     "default": 40,
     "slider": {
       "min": 1,
       "max": 100,
       "step": 1
-    }
+    },
+    "reload": "hot"
   },
   "max_duration_seconds": {
     "type": "int",
-    "description": "视频时长上限（秒）",
+    "description": "全局最大视频时长（秒）",
     "default": 600,
     "slider": {
       "min": 1,
       "max": 3600,
       "step": 1
-    }
+    },
+    "reload": "hot"
   },
   "timeout_seconds": {
     "type": "int",
@@ -112,33 +87,85 @@
       "min": 5,
       "max": 600,
       "step": 1
-    }
-  },
-  "dedup_seconds": {
-    "type": "int",
-    "description": "重复链接冷却时间（秒）",
-    "hint": "同一会话内生效。设为 0 时可再次处理已结束的请求，正在处理的请求始终去重。",
-    "default": 90,
-    "slider": {
-      "min": 0,
-      "max": 600,
-      "step": 1
-    }
+    },
+    "reload": "hot"
   },
   "max_concurrent": {
     "type": "int",
-    "description": "并发视频任务上限",
+    "description": "最大并发批次数",
     "default": 2,
     "slider": {
       "min": 1,
       "max": 8,
       "step": 1
+    },
+    "reload": "hot",
+    "hint": "每条消息占一个名额。调低不取消在途批次。"
+  },
+  "dedup_seconds": {
+    "type": "int",
+    "description": "重复链接冷却时间（秒）",
+    "hint": "仅影响新任务，已有冷却按原时间结束。设为 0 仍会对在途请求去重。",
+    "default": 90,
+    "slider": {
+      "min": 0,
+      "max": 600,
+      "step": 1
+    },
+    "reload": "hot"
+  },
+  "compress_oversize": {
+    "type": "bool",
+    "description": "超限时允许本地压缩",
+    "hint": "先尝试可用的小体积候选。压缩需要 FFmpeg，消耗额外 CPU 和磁盘，仍受任务超时约束。",
+    "default": false,
+    "reload": "hot"
+  },
+  "max_input_mib": {
+    "type": "int",
+    "description": "允许压缩的最大源文件（MiB）",
+    "hint": "仅启用压缩时生效。不高于发送上限时不扩大取件范围。",
+    "default": 120,
+    "slider": {
+      "min": 1,
+      "max": 200,
+      "step": 1
+    },
+    "reload": "hot",
+    "condition": {
+      "compress_oversize": true
     }
+  },
+  "preferred_size_mib": {
+    "type": "int",
+    "description": "默认发送大小限制（MiB）",
+    "hint": "0 使用全局上限，只能收紧。",
+    "default": 0,
+    "slider": {
+      "min": 0,
+      "max": 100,
+      "step": 1
+    },
+    "profile": true,
+    "reload": "hot"
+  },
+  "preferred_duration_seconds": {
+    "type": "int",
+    "description": "默认视频时长限制（秒）",
+    "hint": "0 使用全局上限，只能收紧。",
+    "default": 0,
+    "slider": {
+      "min": 0,
+      "max": 3600,
+      "step": 1
+    },
+    "profile": true,
+    "reload": "hot"
   },
   "networks": {
     "type": "template_list",
     "description": "网络模板",
-    "hint": "先保存模板，再到解析器设置中选择。未指定的平台直连并使用系统 DNS。",
+    "hint": "可一次选择多个平台，每个平台最多绑定一个网络模板。未绑定且无旧版设置时直连。",
     "reload": "hot",
     "default": [],
     "templates": {
@@ -163,25 +190,18 @@
             "options": ["system", "google", "cloudflare"],
             "labels": ["系统 DNS", "Google Public DNS（TLS）", "Cloudflare（TLS）"],
             "default": "system"
+          },
+          "platforms": {
+            "type": "list",
+            "options": ["bilibili", "acfun", "douyin", "kuaishou", "qzone", "weibo", "xhs", "heybox", "zhihu", "tiktok", "youtube", "instagram", "twitter"],
+            "labels": ["哔哩哔哩", "AcFun", "抖音", "快手", "QQ 空间", "微博", "小红书", "小黑盒", "知乎", "TikTok", "YouTube", "Instagram", "X / Twitter"],
+            "default": [],
+            "description": "应用平台",
+            "hint": "留空仅供旧版解析器引用。请勿与旧版不同的非直连策略冲突。"
           }
         }
       }
     }
-  },
-  "show_summary": {
-    "type": "bool",
-    "description": "媒体确认送达后附上文字摘要",
-    "hint": "仅使用现有标题、作者和时长。摘要单独发送，失败不重发媒体。",
-    "default": false,
-    "profile": true,
-    "reload": "hot"
-  },
-  "resolver_fallback": {
-    "type": "bool",
-    "description": "按顺序尝试同平台的备用解析服务",
-    "hint": "开启后，分享链接可能发送到最多三个配置的服务。仅填写可信地址。网络策略仍以首条为准。",
-    "default": false,
-    "reload": "hot"
   },
   "bilibili_sessdata": {
     "type": "string",
@@ -190,10 +210,65 @@
     "hint": "填自己的 SESSDATA 值，不要粘贴完整 Cookie。留空使用游客；管理员也可私聊扫码。登录态仅用于管理员私聊的原生解析。",
     "reload": "hot"
   },
+  "heybox_disable_browser": {
+    "type": "bool",
+    "description": "小黑盒：禁止本机浏览器渲染",
+    "default": false,
+    "reload": "hot"
+  },
+  "heybox_browser_path": {
+    "type": "string",
+    "description": "小黑盒：浏览器绝对路径",
+    "hint": "留空自动查找已安装的 Chrome、Chromium 或 Edge，不自动下载。",
+    "default": "",
+    "condition": {
+      "heybox_disable_browser": false
+    },
+    "reload": "hot"
+  },
+  "resolver_fallback": {
+    "type": "bool",
+    "description": "按顺序尝试同平台的备用解析服务",
+    "hint": "默认只调用首个服务。开启后，分享链接可能按顺序发送给最多三个服务，各自使用本行令牌。",
+    "default": false,
+    "reload": "hot"
+  },
+  "resolvers": {
+    "type": "template_list",
+    "description": "外部解析服务（可选）",
+    "hint": "仅添加可信服务。按列表顺序匹配，每个服务可用于多个平台，使用对应平台的网络策略。",
+    "default": [],
+    "reload": "hot",
+    "templates": {
+      "service": {
+        "name": "HTTPS 解析服务",
+        "items": {
+          "platforms": {
+            "type": "list",
+            "options": ["bilibili", "acfun", "douyin", "kuaishou", "qzone", "weibo", "xhs", "heybox", "zhihu", "tiktok", "youtube", "instagram", "twitter"],
+            "labels": ["哔哩哔哩", "AcFun", "抖音", "快手", "QQ 空间", "微博", "小红书", "小黑盒", "知乎", "TikTok", "YouTube", "Instagram", "X / Twitter"],
+            "description": "应用平台",
+            "required": true
+          },
+          "endpoint": {
+            "type": "string",
+            "description": "授权的 HTTPS 解析服务地址",
+            "hint": "必填，使用可信的公网 HTTPS 地址。",
+            "required": true
+          },
+          "token": {
+            "type": "string",
+            "description": "解析服务访问令牌",
+            "secret": true
+          }
+        }
+      }
+    }
+  },
   "parsers": {
     "type": "template_list",
-    "description": "解析器设置",
-    "hint": "同一平台默认使用第一条配置。未添加的平台使用默认设置。",
+    "description": "旧版解析器设置（兼容已有配置）",
+    "hint": "新配置请使用网络模板、平台专属设置和外部解析服务。旧配置仅首行决定网络和浏览器，不要与新服务重复绑定同一平台。",
     "reload": "hot",
     "default": [],
     "templates": {
@@ -203,7 +278,9 @@
           "route": {
             "type": "string",
             "description": "网络策略",
-            "options_from": {"source": "alonabot-plugin-video-parser/routes"},
+            "options_from": {
+              "source": "alonabot-plugin-video-parser/routes"
+            },
             "default": "direct"
           },
           "endpoint": {
@@ -225,7 +302,9 @@
           "route": {
             "type": "string",
             "description": "网络策略",
-            "options_from": {"source": "alonabot-plugin-video-parser/routes"},
+            "options_from": {
+              "source": "alonabot-plugin-video-parser/routes"
+            },
             "default": "direct"
           },
           "endpoint": {
@@ -247,7 +326,9 @@
           "route": {
             "type": "string",
             "description": "网络策略",
-            "options_from": {"source": "alonabot-plugin-video-parser/routes"},
+            "options_from": {
+              "source": "alonabot-plugin-video-parser/routes"
+            },
             "default": "direct"
           },
           "endpoint": {
@@ -269,7 +350,9 @@
           "route": {
             "type": "string",
             "description": "网络策略",
-            "options_from": {"source": "alonabot-plugin-video-parser/routes"},
+            "options_from": {
+              "source": "alonabot-plugin-video-parser/routes"
+            },
             "default": "direct"
           },
           "endpoint": {
@@ -291,7 +374,9 @@
           "route": {
             "type": "string",
             "description": "网络策略",
-            "options_from": {"source": "alonabot-plugin-video-parser/routes"},
+            "options_from": {
+              "source": "alonabot-plugin-video-parser/routes"
+            },
             "default": "direct"
           },
           "endpoint": {
@@ -313,7 +398,9 @@
           "route": {
             "type": "string",
             "description": "网络策略",
-            "options_from": {"source": "alonabot-plugin-video-parser/routes"},
+            "options_from": {
+              "source": "alonabot-plugin-video-parser/routes"
+            },
             "default": "direct"
           },
           "endpoint": {
@@ -335,7 +422,9 @@
           "route": {
             "type": "string",
             "description": "网络策略",
-            "options_from": {"source": "alonabot-plugin-video-parser/routes"},
+            "options_from": {
+              "source": "alonabot-plugin-video-parser/routes"
+            },
             "default": "direct"
           },
           "endpoint": {
@@ -363,12 +452,17 @@
             "type": "string",
             "description": "浏览器可执行文件的绝对路径",
             "hint": "留空自动查找已安装的 Chrome、Chromium 或 Edge，不自动下载。",
-            "default": ""
+            "default": "",
+            "condition": {
+              "disable_browser": false
+            }
           },
           "route": {
             "type": "string",
             "description": "网络策略",
-            "options_from": {"source": "alonabot-plugin-video-parser/routes"},
+            "options_from": {
+              "source": "alonabot-plugin-video-parser/routes"
+            },
             "default": "direct"
           },
           "endpoint": {
@@ -390,7 +484,9 @@
           "route": {
             "type": "string",
             "description": "网络策略",
-            "options_from": {"source": "alonabot-plugin-video-parser/routes"},
+            "options_from": {
+              "source": "alonabot-plugin-video-parser/routes"
+            },
             "default": "direct"
           },
           "endpoint": {
@@ -412,7 +508,9 @@
           "route": {
             "type": "string",
             "description": "网络策略",
-            "options_from": {"source": "alonabot-plugin-video-parser/routes"},
+            "options_from": {
+              "source": "alonabot-plugin-video-parser/routes"
+            },
             "default": "direct"
           },
           "endpoint": {
@@ -434,7 +532,9 @@
           "route": {
             "type": "string",
             "description": "网络策略",
-            "options_from": {"source": "alonabot-plugin-video-parser/routes"},
+            "options_from": {
+              "source": "alonabot-plugin-video-parser/routes"
+            },
             "default": "direct"
           },
           "endpoint": {
@@ -456,7 +556,9 @@
           "route": {
             "type": "string",
             "description": "网络策略",
-            "options_from": {"source": "alonabot-plugin-video-parser/routes"},
+            "options_from": {
+              "source": "alonabot-plugin-video-parser/routes"
+            },
             "default": "direct"
           },
           "endpoint": {
@@ -478,7 +580,9 @@
           "route": {
             "type": "string",
             "description": "网络策略",
-            "options_from": {"source": "alonabot-plugin-video-parser/routes"},
+            "options_from": {
+              "source": "alonabot-plugin-video-parser/routes"
+            },
             "default": "direct"
           },
           "endpoint": {
