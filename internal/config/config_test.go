@@ -49,9 +49,6 @@ func TestParserConfig(t *testing.T) {
 		}
 	}
 	for _, p := range parser.NewFactory().Parsers() {
-		if !p.CanResolve() {
-			continue
-		}
 		doc["parsers"] = []any{map[string]any{p.Name(): map[string]any{}}}
 		schema.Complete(doc)
 		source, ok := schema.OptionsFrom("parsers." + p.Name() + ".route")

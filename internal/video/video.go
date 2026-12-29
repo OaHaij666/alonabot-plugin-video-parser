@@ -27,8 +27,6 @@ const (
 )
 
 var (
-	// ErrPlatformPending 表示已识别平台，但尚无下载策略。
-	ErrPlatformPending = errors.New("video parsing is not implemented for this platform")
 	// ErrUnavailable 表示来源未提供可用的视频。
 	ErrUnavailable = errors.New("source did not provide a playable video")
 	// ErrRegionUnavailable 表示站点明确返回了当地服务停止的说明页。

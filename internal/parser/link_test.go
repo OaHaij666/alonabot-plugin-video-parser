@@ -19,7 +19,6 @@ func TestFindSupportedVideoLinks(t *testing.T) {
 		"douyin":    "复制打开抖音 https://v.douyin.com/xYz123/，看视频",
 		"kuaishou":  "https://v.m.chenzhongtech.com/fw/long-video/3xiskijer2ktxcc",
 		"qzone":     "https://h5.qzone.qq.com/ugc/share?sid=demo",
-		"channels":  "https://channels.weixin.qq.com/finder-preview/pages/sph?id=demo",
 		"weibo":     "https://video.weibo.com/show?fid=1034:4797699866951785",
 		"xhs":       "https://www.xiaohongshu.com/explore/abc123?xsec_token=demo",
 		"heybox":    "https://www.xiaoheihe.cn/app/bbs/link/196145343",
@@ -84,7 +83,7 @@ func TestPlatformPages(t *testing.T) {
 		{"https://www.douyin.com/?modal_id=123456", "https://www.douyin.com/video/123456"},
 		{"https://m.acfun.cn/v/ac35457073", "https://www.acfun.cn/v/ac35457073"},
 	} {
-		item, ok := f.FindResolvable("https://weixin.qq.com/sph/example " + tc.raw)
+		item, ok := f.FindResolvable("https://example.com/unrelated " + tc.raw)
 		if !ok {
 			t.Fatal(tc.raw)
 		}
@@ -107,18 +106,5 @@ func TestShortLinkRejectsOtherPlatform(t *testing.T) {
 	other, _ := link.URL("https://youtu.be/YE7VzlLtp-4")
 	if _, err := item.Page(other); err == nil {
 		t.Fatal("accepted cross-platform redirect")
-	}
-}
-
-func TestPublicShareShellsRemainRecognitionOnly(t *testing.T) {
-	f := NewFactory()
-	for _, raw := range []string{"https://weixin.qq.com/sph/AuCZlx1A3C", "https://channels.weixin.qq.com/finder-preview/pages/sph?id=AKYKNxmZVb"} {
-		p, _, err := f.GetByURL(raw)
-		if err != nil || p.CanResolve() {
-			t.Fatal("public share shell must remain recognition only")
-		}
-		if _, ok := f.ResolvableURL(raw); ok {
-			t.Fatal("share shell triggered a download")
-		}
 	}
 }

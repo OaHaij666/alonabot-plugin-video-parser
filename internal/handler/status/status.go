@@ -42,12 +42,7 @@ func summary(factory *parser.Factory, runner *task.Runner, limit int) string {
 	out.WriteString("\n本次运行最近解析（不含投递，非实时探测）：")
 	for _, platform := range factory.Parsers() {
 		name := platform.Name()
-		fmt.Fprintf(&out, "\n%s：", name)
-		if !platform.CanResolve() {
-			out.WriteString("仅识别")
-			continue
-		}
-		out.WriteString("已实现，")
+		fmt.Fprintf(&out, "\n%s：已实现，", name)
 		result, ok := latest[name]
 		if !ok {
 			out.WriteString("未测试")

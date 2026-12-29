@@ -11,7 +11,7 @@ import (
 func TestFactory(t *testing.T) {
 	f, other := NewFactory(), NewFactory()
 	all := f.Parsers()
-	ids := strings.Fields("bilibili acfun douyin kuaishou qzone channels weibo xhs heybox zhihu tiktok youtube instagram twitter")
+	ids := strings.Fields("bilibili acfun douyin kuaishou qzone weibo xhs heybox zhihu tiktok youtube instagram twitter")
 	if len(all) != len(ids) {
 		t.Fatalf("registered %d platforms", len(all))
 	}
