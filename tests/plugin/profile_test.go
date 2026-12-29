@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -50,11 +51,9 @@ func profileRequest(t *testing.T, h *plugintest.Harness, method, path string, bo
 }
 
 func TestSharedSessionProfiles(t *testing.T) {
-	// 两个平台均在创建客户端时失败，避免公网依赖；明确视频的回复可用来区分任务是否提交。
-	const fixture = `{"max_size_mib":32,"max_duration_seconds":90,"networks":[{"route":{"name":"offline","proxy":"invalid"}}],"parsers":[{"bilibili":{"route":"offline"}},{"douyin":{"route":"offline"}}]}`
+	fixture := offlineConfig(t, map[string]any{"max_size_mib": 32, "max_duration_seconds": 90})
 	const bili = "https://www.bilibili.com/video/av1"
 	const douyin = "https://www.douyin.com/video/1234567890"
-	const failure = "配置的解析服务无法处理此链接。"
 	p := plugin.New()
 	// 探针读取和自动解析监听器相同的调用快照，验证 Profile 偏好只会收紧全局限制。
 	p.OnMessage().ID("test.profile").Handle(func(c *sdk.MessageContext, payload *message.CreatedPayload) error {
@@ -98,34 +97,51 @@ func TestSharedSessionProfiles(t *testing.T) {
 	send("base", "probe").RequireReply(t, "video 32 90")
 	requireQuiet(t, send("a", douyin))
 	requireQuiet(t, send("b", bili))
-	send("a", douyin+" "+bili).RequireReply(t, failure)
-	send("b", bili+" "+douyin).RequireReply(t, failure)
-	send("base", bili).RequireReply(t, failure)
-	send("base", douyin).RequireReply(t, failure)
+	send("a", douyin+" "+bili).RequireReply(t, offlineFailure)
+	send("b", bili+" "+douyin).RequireReply(t, offlineFailure)
+	send("base", bili).RequireReply(t, offlineFailure)
+	send("base", douyin).RequireReply(t, offlineFailure)
 
 	// 同一 Profile 的不同会话独立保存命令开关，换绑一个群不应影响另一个群。
 	send("a", "/关闭解析").RequireReply(t, "已在当前会话关闭自动解析。")
 	requireQuiet(t, send("a", bili))
-	send("shared", bili).RequireReply(t, failure)
+	send("shared", bili).RequireReply(t, offlineFailure)
 	bind("shared", b)
 	requireQuiet(t, send("shared", bili))
-	send("shared", douyin).RequireReply(t, failure)
+	send("shared", douyin).RequireReply(t, offlineFailure)
 	send("shared", "probe").RequireReply(t, "video 32 90")
 	send("a", "probe").RequireReply(t, "file 8 30")
 	update(b, map[string]any{"auto_parse": false})
 	requireQuiet(t, send("b", douyin))
 	requireQuiet(t, send("shared", douyin))
 	send("b", "/启用解析").RequireReply(t, "已在当前会话启用自动解析。")
-	send("b", douyin).RequireReply(t, failure)
+	send("b", douyin).RequireReply(t, offlineFailure)
 	requireQuiet(t, send("b", bili))
 	requireQuiet(t, send("shared", douyin))
 
 	// 解绑立即恢复基础配置；清空列表和偏好不能更改其他会话的命令开关。
 	bind("shared", nil)
-	send("shared", bili).RequireReply(t, failure)
-	send("shared", douyin).RequireReply(t, failure)
+	send("shared", bili).RequireReply(t, offlineFailure)
+	send("shared", douyin).RequireReply(t, offlineFailure)
 	update(b, map[string]any{"disabled_platforms": []string{}})
-	send("b", bili).RequireReply(t, failure)
+	send("b", bili).RequireReply(t, offlineFailure)
+	// 恢复继承不会重置其他会话，后续 Profile 更新也不需要再次执行命令。
+	checkStatus := func(room string, want ...string) {
+		t.Helper()
+		r := send(room, "/解析状态")
+		for _, part := range want {
+			if len(r.Sends) != 1 || !strings.Contains(r.Sends[0].Text(), part) {
+				t.Fatalf("%s 的解析状态缺少 %s", room, part)
+			}
+		}
+	}
+	checkStatus("a", "关闭（会话命令覆盖", "禁用平台：douyin", "发送方式：MP4 文件", "发送上限：8 MiB，30 秒")
+	send("b", "/恢复默认解析").RequireReply(t, "当前会话的解析开关已恢复跟随 Profile 或基础配置。")
+	checkStatus("b", "关闭（跟随 Profile 或基础配置）", "发送上限：32 MiB，90 秒")
+	requireQuiet(t, send("b", bili))
+	update(b, map[string]any{"auto_parse": true, "quality": "720"})
+	checkStatus("b", "开启（跟随 Profile 或基础配置）", "清晰度偏好：720p")
+	send("b", bili).RequireReply(t, offlineFailure)
 	update(a, map[string]any{"preferred_size_mib": 0, "preferred_duration_seconds": 0})
 	send("a", "probe").RequireReply(t, "file 32 90")
 	requireQuiet(t, send("a", bili))

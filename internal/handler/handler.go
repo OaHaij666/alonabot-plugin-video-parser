@@ -9,6 +9,7 @@ import (
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/handler/login"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/handler/logout"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/handler/quote"
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/handler/reset"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/handler/status"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/parser"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/task"
@@ -20,6 +21,7 @@ func Register(plugin *sdk.Plugin, factory *parser.Factory, runner *task.Runner) 
 	status.Register(plugin, factory, runner)
 	enable.Register(plugin)
 	disable.Register(plugin)
+	reset.Register(plugin)
 	loginFlow := login.Register(plugin, factory)
 	logout.Register(plugin, factory, loginFlow.Clear)
 }

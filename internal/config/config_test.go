@@ -20,6 +20,19 @@ func TestParserConfig(t *testing.T) {
 	if len(problems) > 0 {
 		t.Fatal(problems)
 	}
+	type field struct {
+		Condition        map[string]any
+		Templates, Items map[string]field
+	}
+	var declared map[string]field
+	if err := json.Unmarshal(raw, &declared); err != nil {
+		t.Fatal(err)
+	}
+	if declared["max_input_mib"].Condition["compress_oversize"] != true ||
+		declared["heybox_browser_path"].Condition["heybox_disable_browser"] != false ||
+		declared["parsers"].Templates["heybox"].Items["browser_path"].Condition["disable_browser"] != false {
+		t.Error("压缩输入上限和浏览器路径应仅在对应功能开启时显示")
+	}
 	doc := map[string]any{}
 	schema.Complete(doc)
 	if doc["auto_parse"] != true || doc["delivery"] != "video" {
@@ -31,6 +44,21 @@ func TestParserConfig(t *testing.T) {
 	base, err := json.Marshal(doc)
 	if err != nil {
 		t.Fatal(err)
+	}
+	for key, value := range map[string]any{
+		"auto_parse": false, "delivery": "file", "max_size_mib": 50, "max_duration_seconds": 300,
+		"timeout_seconds": 60, "dedup_seconds": 0, "max_concurrent": 3,
+	} {
+		old := doc[key]
+		doc[key] = value
+		next, err := json.Marshal(doc)
+		doc[key] = old
+		if err != nil {
+			t.Fatal(err)
+		}
+		if mode, _, err := schema.Changes(base, next); err != nil || mode != configschema.ReloadHot {
+			t.Errorf("%s 应支持热更新，得到 %s，错误：%v", key, mode, err)
+		}
 	}
 	effective, err := schema.ApplyProfile(base, map[string]json.RawMessage{"quality": json.RawMessage(`"720"`), "delivery": json.RawMessage(`"video_fallback"`)})
 	if err != nil {

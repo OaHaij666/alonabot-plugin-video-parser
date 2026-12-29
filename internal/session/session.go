@@ -16,16 +16,28 @@ func Set(ctx context.Context, id string, enabled bool) error {
 	return kv.Set(ctx, overridePrefix+id, []byte(strconv.FormatBool(enabled)))
 }
 
-// Enabled 仅在会话没有覆盖值时使用全局配置。
-func Enabled(ctx context.Context, id string, global bool) (bool, error) {
+// Reset 删除当前会话的显式选择，使后续消息重新跟随 Profile 或基础配置。
+func Reset(ctx context.Context, id string) error {
+	return kv.Delete(ctx, overridePrefix+id)
+}
+
+// Enabled 返回自动解析和引用补解析共用的会话开关。
+func Enabled(ctx context.Context, id string, inherited bool) (bool, error) {
+	enabled, _, err := Resolve(ctx, id, inherited)
+	return enabled, err
+}
+
+// Resolve 在同一次读取中取得生效开关及其来源，inherited 为已应用 Profile 的配置值。
+func Resolve(ctx context.Context, id string, inherited bool) (enabled, overridden bool, err error) {
 	raw, found, err := kv.Get(ctx, overridePrefix+id)
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	if !found {
-		return global, nil
+		return inherited, false, nil
 	}
-	return strconv.ParseBool(string(raw))
+	enabled, err = strconv.ParseBool(string(raw))
+	return enabled, true, err
 }
 
 // Allowed 只处理有明确会话和发送者的私聊或群聊，排除机器人自身消息。
