@@ -4,10 +4,12 @@ package heybox
 import (
 	"bytes"
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
 	"regexp"
 	"strings"
+	"time"
 
 	"golang.org/x/net/html"
 
@@ -59,11 +61,28 @@ func (p *Parser) Parse(ctx context.Context, item link.Link, dir string, opts vid
 	return resolve.Run(ctx, p.Name(), item, dir, opts, resolvePost)
 }
 
-// resolvePost 仅当公开页是空的应用外壳时才尝试一次浏览器渲染。
+// resolvePost 先用游客接口查询公开帖子，接口没有给出视频时再回退公开页面。
 func resolvePost(a *resolve.Request) (video.File, error) {
 	file := video.File{Info: a.Info}
 	client := *a.Client
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	guest := guestClient{ctx: a.Ctx, client: &client, now: time.Now}
+	media, title, err := fetchGuestVideo(guest, idOf(a.Item.URL))
+	if err == nil {
+		if title != "" && a.Info.Title == "" {
+			a.Info.Title = title
+			file.Info = a.Info
+		}
+		if mediaURL, err := url.Parse(media); err == nil && strings.HasSuffix(strings.ToLower(mediaURL.Path), ".m3u8") {
+			return video.Download(a.Ctx, &client, a.Info, []video.Format{{URL: media, Protocol: "m3u8", Ext: "m3u8"}}, a.Dir, a.Opts.Limits)
+		}
+		return video.DownloadMP4(a.Ctx, &client, a.Info, media, nil, a.Dir, a.Opts.Limits)
+	}
+	if errors.Is(err, errNoVideo) || errors.Is(err, errCaptcha) {
+		// 接口已确认没有视频或需要用户验证：安静返回，不重试也不做页面推断。
+		return file, video.ErrUnavailable
+	}
+	// 接口不可达时回退公开页面，仅在空壳页尝试一次浏览器渲染。
 	resp, err := network.Get(a.Ctx, &client, a.Item.URL, nil)
 	if err != nil {
 		return file, video.ErrUnavailable
