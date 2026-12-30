@@ -57,6 +57,16 @@ func TestSlotsPreservePositionsAcrossPlatforms(t *testing.T) {
 	}
 }
 
+func TestSingleBeforeFiltering(t *testing.T) {
+	factory := parser.NewFactory()
+	for text, want := range map[string]bool{"av1 av1": true, "av1 https://v.douyin.com/demo/": false, "https://v.douyin.com/demo/ av1": false} {
+		slots := Slots(factory, message.Chain{message.Text(text)}, func(platform string) bool { return platform == "bilibili" })
+		if len(slots) != 1 || slots[0].Single != want {
+			t.Fatalf("%s 过滤后误选协议: %v", text, slots)
+		}
+	}
+}
+
 func TestSelectOrdered(t *testing.T) {
 	factory := parser.NewFactory()
 	chain := message.Chain{

@@ -29,6 +29,11 @@ func (p *Runner) SubmitSlots(c *sdk.MessageContext, slots []share.Slot, fallback
 		if err != nil {
 			return err
 		}
+		if len(slots) == 0 {
+			return nil
+		}
+		event := next.Event()
+		contest := coordination.New(board, event.AccountID, event.OccurredAt, slots[0].Single)
 		items := make([]parser.Match, len(slots))
 		for i, s := range slots {
 			items[i] = s.Item
@@ -41,7 +46,7 @@ func (p *Runner) SubmitSlots(c *sdk.MessageContext, slots []share.Slot, fallback
 		for i, job := range jobs {
 			queue[i] = candidate{job: job, position: slots[i].Position}
 		}
-		return p.compete(next, coordination.New(board, next.Event().AccountID), queue, cfg)
+		return p.compete(next, contest, queue, cfg)
 	})
 	if errcode.Of(err) == errcode.ResourceExhausted {
 		return nil
@@ -68,12 +73,15 @@ func (p *Runner) compete(c *sdk.ContinuationContext, contest *coordination.Conte
 				break
 			}
 			if slot.watch != 0 {
-				free, err := contest.Released(c, slot.watch)
+				waiting, completed, err := contest.Observe(c, slot.watch)
 				if err != nil {
 					failures = append(failures, err)
 					continue
 				}
-				if !free {
+				if completed {
+					continue
+				}
+				if waiting {
 					pending = append(pending, slot)
 					continue
 				}

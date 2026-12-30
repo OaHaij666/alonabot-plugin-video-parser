@@ -1,25 +1,26 @@
-// Package coordination 在原始群消息上按链接位置协商处理权，不依赖跨账号一致的消息 ID。
+// Package coordination 在原始群消息上协商处理权，不依赖跨账号一致的消息 ID。
 package coordination
 
 import (
 	"context"
 	"errors"
-	"math/rand/v2"
 	"slices"
 	"strconv"
 	"time"
 )
 
-// 表情是跨实例协议的一部分。候选按优先级排列，完成标记和其他槽位均不得复用。
-var pools = [...]struct {
-	candidates []int
-	done       int
-}{
-	{[]int{14, 21, 12, 13, 28, 29, 30, 16, 20, 4}, 330},
-	{[]int{172, 180, 182, 193, 212}, 329},
-	{[]int{49, 53, 60, 63, 114}, 124},
-	{[]int{78, 79, 99, 118, 201}, 331},
-	{[]int{260, 269, 271, 277, 307}, 320},
+// signals 依次表示报名、多人胜出确认和投递完成。编号是跨实例协议，不按本地配置重排。
+type signals struct{ entry, feedback, done int }
+
+// 单作品沿用 AstrBot 万能解析 v2.4.6 的 EmojiLikeArbiter 报名与确认信号。
+// 多作品无法由消息级回应推断目标位置，五组标记与单作品通道完全隔离。
+var singleLink = signals{289, 124, 320}
+var multiLinks = [...]signals{
+	{14, 21, 30},
+	{180, 182, 212},
+	{49, 53, 60},
+	{78, 79, 118},
+	{269, 271, 307},
 }
 
 // Board 只操作当前账号看到的同一条原消息。读失败必须与空列表区分。
@@ -33,46 +34,49 @@ type Board interface {
 type Contest struct {
 	board   Board
 	account string
-	pick    func(int) int
-	settle  time.Duration
+	minute  int64
+	single  bool
 }
 
-// New 创建一轮消息协商。短暂等待用于传播回应，不视为平台一致性保证。
-func New(board Board, account string) *Contest {
-	return &Contest{board, account, rand.IntN, 800 * time.Millisecond}
+// New 的时间来自原消息上报，single 取自过滤平台和限制本机额度之前的作品数。
+func New(board Board, account string, sent time.Time, single bool) *Contest {
+	return &Contest{board: board, account: account, minute: sent.Unix() / 60, single: single}
 }
 
 // Claim 由获胜任务独占；退出前调用 Release，发送结果未知时须保留原标记。
 type Claim struct {
-	contest     *Contest
-	emoji, done int
-	keep        bool
+	contest *Contest
+	signals
+	acknowledged bool // 仅多人候选实际写过确认表情。
+	keep         bool // 结果不明时保留所有在途信号。
+	delivered    bool // 已写入完成标记。
 }
 
-// Try 先检查已有认领，再随机竞争。未获胜时返回需观察的表情；零表示已完成。
+// Try 已有人报名时只观察，不插队。未获胜时返回需观察的表情，零表示不再补领。
 func (c *Contest) Try(ctx context.Context, position int) (claim *Claim, watch int, err error) {
-	if position < 1 || position > len(pools) {
-		return nil, 0, errors.New("无效的链接位置")
+	if position < 1 || position > len(multiLinks) || c.single && position != 1 || c.minute < 0 {
+		return nil, 0, errors.New("无效的链接位置或消息时间")
 	}
-	pool := pools[position-1]
-	// 1. 迟到者不抢占已在处理的位置。扫描结束再查完成标记，覆盖先完成后撤销的切换。
-	for _, id := range pool.candidates {
-		users, e := c.board.Users(ctx, id)
-		if e != nil {
-			return nil, 0, e
-		}
-		if len(users) > 0 {
-			return nil, id, nil
-		}
+	markers := multiLinks[position-1]
+	if c.single {
+		markers = singleLink
 	}
-	if users, e := c.board.Users(ctx, pool.done); e != nil || len(users) > 0 {
-		return nil, 0, e
+	// 1. 先查报名再查完成，覆盖对方先标记完成再撤销报名的交接窗口。
+	active, err := c.board.Users(ctx, markers.entry)
+	if err != nil {
+		return nil, 0, err
+	}
+	done, err := c.board.Users(ctx, markers.done)
+	if err != nil || len(done) > 0 {
+		return nil, 0, err
+	}
+	if len(active) > 0 {
+		return nil, markers.entry, nil
 	}
 
-	// 2. 只有确认贴出才进入裁决；失败或落选只撤自己的这一次回应。
-	rank := c.pick(len(pool.candidates))
-	mine := &Claim{contest: c, emoji: pool.candidates[rank], done: pool.done}
-	if err = c.board.Add(ctx, mine.emoji); err != nil {
+	// 2. 报名成功才进入传播窗口。未胜出时只撤掉本账号本轮贴出的标记。
+	mine := &Claim{contest: c, signals: markers}
+	if err = c.board.Add(ctx, mine.entry); err != nil {
 		return nil, 0, err
 	}
 	defer func() {
@@ -80,57 +84,127 @@ func (c *Contest) Try(ctx context.Context, position int) (claim *Claim, watch in
 			err = errors.Join(err, mine.Release(ctx))
 		}
 	}()
-	select {
-	case <-ctx.Done():
-		return nil, 0, ctx.Err()
-	case <-time.After(c.settle):
+	if err = wait(ctx, time.Second); err != nil {
+		return nil, 0, err
+	}
+	users, err := c.board.Users(ctx, mine.entry)
+	if err != nil {
+		return nil, 0, err
+	}
+	order, err := participants(users, c.account)
+	if err != nil {
+		return nil, 0, err
 	}
 
-	// 3. 只需查询能胜过自己的表情；同表情按 QQ 号数值比较，不能按字符串排序。
-	for _, id := range pool.candidates[:rank] {
-		users, e := c.board.Users(ctx, id)
+	// 3. 固定一次参与名单。第一槽偏移为零，多槽依次轮转，递补不重新抽选。
+	if len(order) > 1 {
+		first := (c.minute + int64(position-1)) % int64(len(order))
+		won, e := mine.elect(ctx, order, int(first))
 		if e != nil {
 			return nil, 0, e
 		}
-		if len(users) > 0 {
-			return nil, id, nil
+		if !won {
+			return nil, mine.entry, nil
 		}
 	}
-	users, e := c.board.Users(ctx, mine.emoji)
-	if e != nil {
-		return nil, 0, e
-	}
-	if !slices.Contains(users, c.account) {
-		return nil, 0, errors.New("无法确认自己的竞争表情")
-	}
-	self, _ := strconv.ParseUint(c.account, 10, 64)
-	for _, user := range users {
-		if n, _ := strconv.ParseUint(user, 10, 64); n < self {
-			return nil, mine.emoji, nil
-		}
-	}
-	if users, e := c.board.Users(ctx, pool.done); e != nil || len(users) > 0 {
-		return nil, 0, e
+	if done, err = c.board.Users(ctx, mine.done); err != nil || len(done) > 0 {
+		return nil, 0, err
 	}
 	return mine, 0, nil
 }
 
-// Released 仅在观察到原竞争表情消失后允许重新参与完整裁决，超时不能证明对方已离线。
-func (c *Contest) Released(ctx context.Context, emoji int) (bool, error) {
-	users, err := c.board.Users(ctx, emoji)
-	return err == nil && len(users) == 0, err
+// participants 按 QQ 号数值排序去重。读空或看不到自己时不能推断为单人胜出。
+func participants(users []string, account string) ([]uint64, error) {
+	if !slices.Contains(users, account) {
+		return nil, errors.New("无法确认自己的报名表情")
+	}
+	order := make([]uint64, 0, len(users))
+	for _, user := range users {
+		id, err := strconv.ParseUint(user, 10, 64)
+		if err != nil || id == 0 {
+			return nil, errors.New("无效的参与账号")
+		}
+		order = append(order, id)
+	}
+	slices.Sort(order)
+	return slices.Compact(order), nil
 }
 
-// Confirm 在每次实际发送前复核原认领与完成状态，不因迟到的竞争者重新抽签。
+// elect 每位候选有 700 毫秒的确认窗口。与只看有无回应的实现不同，本机必须读到自己的唯一确认。
+func (m *Claim) elect(ctx context.Context, order []uint64, first int) (bool, error) {
+	c := m.contest
+	for i := range order {
+		self := strconv.FormatUint(order[(first+i)%len(order)], 10) == c.account
+		if self {
+			if err := c.board.Add(ctx, m.feedback); err != nil {
+				return false, err
+			}
+			m.acknowledged = true
+		}
+		if err := wait(ctx, 700*time.Millisecond); err != nil {
+			return false, err
+		}
+		users, err := c.board.Users(ctx, m.feedback)
+		if err != nil {
+			return false, err
+		}
+		if len(users) > 0 {
+			return self && only(users, c.account), nil
+		}
+		if self {
+			return false, errors.New("无法确认自己的胜出表情")
+		}
+	}
+	return false, nil
+}
+
+// only 容忍同一账号重复出现，但不接受多个确认者。
+func only(users []string, account string) bool {
+	return len(users) > 0 && !slices.ContainsFunc(users, func(id string) bool { return id != account })
+}
+
+func wait(ctx context.Context, delay time.Duration) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(delay):
+		return nil
+	}
+}
+
+// Observe 返回是否仍需等待、是否已经完成。只有两者均否且没有错误时才重新裁决。
+func (c *Contest) Observe(ctx context.Context, emoji int) (waiting, completed bool, err error) {
+	users, err := c.board.Users(ctx, emoji)
+	if err != nil || len(users) == 0 {
+		return false, false, err
+	}
+	if c.single {
+		done, err := c.board.Users(ctx, singleLink.done)
+		return len(done) == 0, len(done) > 0, err
+	}
+	return true, false, nil
+}
+
+// Confirm 在每次实际发送前复核原报名、胜出确认与完成状态，不重新排序。
 func (m *Claim) Confirm(ctx context.Context) error {
-	users, err := m.contest.board.Users(ctx, m.emoji)
+	c := m.contest
+	users, err := c.board.Users(ctx, m.entry)
 	if err != nil {
 		return err
 	}
-	if !slices.Contains(users, m.contest.account) {
+	if !slices.Contains(users, c.account) {
 		return errors.New("发送前认领已失效")
 	}
-	done, err := m.contest.board.Users(ctx, m.done)
+	if m.acknowledged {
+		feedback, err := c.board.Users(ctx, m.feedback)
+		if err != nil {
+			return err
+		}
+		if !only(feedback, c.account) {
+			return errors.New("发送前胜出确认已失效")
+		}
+	}
+	done, err := c.board.Users(ctx, m.done)
 	if err != nil {
 		return err
 	}
@@ -149,14 +223,24 @@ func (m *Claim) Hold(ctx context.Context, confirmed bool) error {
 	if err := m.contest.board.Add(ctx, m.done); err != nil {
 		return err
 	}
+	m.delivered = true
 	m.keep = false
 	return nil
 }
 
-// Release 撤销自己的竞争表情；不会撤掉完成标记或其他账号的回应。
+// Release 先清除本轮确认，再撤销报名。确认撤销失败时保留报名，避免下轮误读旧确认。
 func (m *Claim) Release(ctx context.Context) error {
 	if m.keep {
 		return nil
 	}
-	return m.contest.board.Remove(ctx, m.emoji)
+	if m.acknowledged {
+		if err := m.contest.board.Remove(ctx, m.feedback); err != nil {
+			return err
+		}
+	}
+	// 对端只查 289，不认识本机完成标记；单链已送达时保留报名，防止迟到的对端再次解析。
+	if m.contest.single && m.delivered {
+		return nil
+	}
+	return m.contest.board.Remove(ctx, m.entry)
 }

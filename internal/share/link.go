@@ -25,7 +25,8 @@ var urlFields = []string{"jumpUrl", "jump_url", "qqdocurl", "shortUrl", "short_u
 
 // Slot 将作品绑定到原消息中固定的协同位置。
 type Slot struct {
-	Position int // 从 1 开始，跳过禁用平台时保留原编号。
+	Position int  // 从 1 开始，跳过禁用平台时保留原编号。
+	Single   bool // 过滤前只有一个不同作品时，使用消息级仲裁。
 	Item     parser.Match
 }
 
@@ -36,7 +37,7 @@ func Slots(factory *parser.Factory, chain message.Chain, allowed func(string) bo
 	var slots []Slot
 	for i, item := range items {
 		if allowed(item.Platform) {
-			slots = append(slots, Slot{Position: i + 1, Item: item})
+			slots = append(slots, Slot{Position: i + 1, Single: len(items) == 1, Item: item})
 		}
 	}
 	return slots
