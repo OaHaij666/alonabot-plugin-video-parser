@@ -23,6 +23,25 @@ const (
 var containerFields = []string{"meta", "detail_1", "news", "video", "detail", "share", "content", "data"}
 var urlFields = []string{"jumpUrl", "jump_url", "qqdocurl", "shortUrl", "short_url", "url", "webUrl", "web_url", "link", "pcUrl", "pc_url"}
 
+// Slot 将作品绑定到原消息中固定的协同位置。
+type Slot struct {
+	Position int // 从 1 开始，跳过禁用平台时保留原编号。
+	Item     parser.Match
+}
+
+// Slots 按 [Select] 的顺序为前五个不同作品编号，再筛选本机允许的平台。
+// 本机解析额度由调度方控制，不影响候选位置。
+func Slots(factory *parser.Factory, chain message.Chain, allowed func(string) bool) []Slot {
+	items := Select(factory, chain, 5, func(string) bool { return true })
+	var slots []Slot
+	for i, item := range items {
+		if allowed(item.Platform) {
+			slots = append(slots, Slot{Position: i + 1, Item: item})
+		}
+	}
+	return slots
+}
+
 // Select 按消息段顺序选择允许解析的不同作品，正文先于隐藏链接，每张分享卡片至多贡献一个作品。
 func Select(factory *parser.Factory, chain message.Chain, limit int, allowed func(string) bool) []parser.Match {
 	var items []parser.Match

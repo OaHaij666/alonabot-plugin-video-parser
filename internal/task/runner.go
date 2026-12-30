@@ -14,6 +14,7 @@ import (
 	"github.com/AlonaBot/AlonaBot/sdk/permission"
 
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/config"
+	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/coordination"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/delivery"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/diagnostic"
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/exception"
@@ -68,20 +69,12 @@ func (p *Runner) SubmitMany(c continuationSource, items []parser.Match, cfg conf
 	if len(items) == 0 {
 		return nil
 	}
-	jobs := make([]request, 0, len(items))
-	for _, item := range items {
-		opts, err := cfg.Options(item.Platform)
-		if err != nil {
-			return err
-		}
-		jobs = append(jobs, request{
-			item: item, options: opts, deliveryMode: cfg.Delivery,
-			timeout: time.Duration(cfg.TimeoutSeconds) * time.Second,
-			window:  time.Duration(cfg.DedupSeconds) * time.Second,
-		})
+	jobs, err := requests(items, cfg)
+	if err != nil {
+		return err
 	}
 	limit := cfg.MaxConcurrent
-	err := c.Continue(func(next *sdk.ContinuationContext) error { return p.run(next, jobs, limit) })
+	err = c.Continue(func(next *sdk.ContinuationContext) error { return p.run(next, jobs, limit) })
 	if errcode.Of(err) == errcode.ResourceExhausted {
 		return nil
 	}
@@ -89,6 +82,7 @@ func (p *Runner) SubmitMany(c continuationSource, items []parser.Match, cfg conf
 }
 
 type request struct {
+	claim           *coordination.Claim
 	item            parser.Match
 	options         video.Options
 	timeout, window time.Duration
@@ -208,9 +202,22 @@ func (p *Runner) process(c *sdk.ContinuationContext, job request, key jobKey) er
 	}
 
 	// 2. 只对送达或结果未知的任务保留冷却记录。
-	hold, hint := delivery.Send(ctx, c, file, job.deliveryMode)
+	var confirm func(context.Context) bool
+	var checkErr error
+	if job.claim != nil {
+		confirm = func(ctx context.Context) bool { checkErr = job.claim.Confirm(ctx); return checkErr == nil }
+	}
+	hold, hint := delivery.Send(ctx, c, file, job.deliveryMode, confirm)
+	if checkErr != nil {
+		return checkErr
+	}
 	if hold {
 		cooldown = job.window
+		if job.claim != nil {
+			if err := job.claim.Hold(c, hint == ""); err != nil {
+				return err
+			}
+		}
 	}
 	if hint != "" {
 		return fail(hint)
@@ -223,4 +230,21 @@ func (p *Runner) process(c *sdk.ContinuationContext, job request, key jobKey) er
 		}
 	}
 	return nil
+}
+
+// requests 固定本批次的解析与发送参数，不在认领后重新读取热更新配置。
+func requests(items []parser.Match, cfg config.Config) ([]request, error) {
+	jobs := make([]request, 0, len(items))
+	for _, item := range items {
+		opts, err := cfg.Options(item.Platform)
+		if err != nil {
+			return nil, err
+		}
+		jobs = append(jobs, request{
+			item: item, options: opts, deliveryMode: cfg.Delivery,
+			timeout: time.Duration(cfg.TimeoutSeconds) * time.Second,
+			window:  time.Duration(cfg.DedupSeconds) * time.Second,
+		})
+	}
+	return jobs, nil
 }

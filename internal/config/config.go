@@ -20,6 +20,7 @@ const bytesPerMiB = 1 << 20
 // Config 保存一次绑定的有效配置，包含当前会话的发送方式。
 type Config struct {
 	AutoParse                bool
+	DisableCoordination      bool // 旧版 OneBot 不支持表情认领时改用独立解析。
 	DisabledPlatforms        []string
 	PreferredSizeMiB         int64 `config:"preferred_size_mib"`
 	PreferredDurationSeconds int64
