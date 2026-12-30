@@ -16,8 +16,9 @@ import (
 	"github.com/OaHaij666/alonabot-plugin-video-parser/internal/video"
 )
 
-// Send 上传并发送一个视频。返回值表示是否进入冷却及需要展示的失败提示。
-func Send(ctx context.Context, c *sdk.ContinuationContext, file video.File, mode string) (bool, string) {
+// Send 上传并发送一个视频。非空的 confirm 在每次发送前执行；复核失败不补发。
+// 返回值表示是否进入冷却及需要展示的失败提示，调用方负责记录复核失败原因。
+func Send(ctx context.Context, c *sdk.ContinuationContext, file video.File, mode string, confirm func(context.Context) bool) (bool, string) {
 	// 1. 将校验后的 MP4 上传到 Core，取得消息段可引用的媒体。
 	fallback := mode == "video_fallback"
 	if mode != "file" {
@@ -62,11 +63,17 @@ func Send(ctx context.Context, c *sdk.ContinuationContext, file video.File, mode
 	if support(desc, primary) == message.SupportUnsupported {
 		diagnostic.Record(ctx, "delivery", start, "unsupported")
 	} else {
-		status = sendSegment(ctx, c, mediaSegment(ref, file.Info.Duration, asFile), fallback)
+		if confirm != nil && !confirm(ctx) {
+			return false, ""
+		}
+		status = sendSegment(ctx, c, mediaSegment(ref, file.Info.Duration, asFile), fallback || confirm != nil)
 	}
 
 	// 3. 仅明确不支持或拒收时复用已上传的媒体。附件结果即为最终结果，不能再次补发。
 	if fallback && ctx.Err() == nil && (status == message.PartRejected || status == message.PartNotAttempted) && support(desc, message.StandardFile) == message.SupportSupported {
+		if confirm != nil && !confirm(ctx) {
+			return false, ""
+		}
 		status = sendSegment(diagnostic.Strategy(ctx, "file"), c, mediaSegment(ref, file.Info.Duration, true), true)
 	}
 	switch status {

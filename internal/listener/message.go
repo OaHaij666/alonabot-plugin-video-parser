@@ -48,6 +48,9 @@ func Register(plugin *sdk.Plugin, factory *parser.Factory, runner *task.Runner) 
 		if err != nil || !enabled {
 			return err
 		}
+		if e.ChatType == message.ChatGroup && e.AdapterID == "onebot11" && !cfg.DisableCoordination {
+			return runner.SubmitSlots(c, share.Slots(factory, payload.Chain, cfg.Allowed), items, cfg)
+		}
 		return runner.SubmitMany(c, items, cfg)
 	})
 }

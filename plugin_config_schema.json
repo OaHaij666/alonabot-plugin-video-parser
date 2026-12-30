@@ -17,14 +17,22 @@
     "profile": true,
     "reload": "hot"
   },
+  "disable_coordination": {
+    "type": "bool",
+    "description": "关闭 OneBot 群聊协同解析",
+    "hint": "旧版适配器或协议端不支持表情认领时可开启此项，改由本机独立解析。",
+    "default": false,
+    "profile": true,
+    "reload": "hot"
+  },
   "max_links": {
     "type": "int",
-    "description": "每条消息最多解析的不同作品数",
-    "hint": "按出现顺序逐条处理，禁用平台和重复链接不占名额。",
+    "description": "本机每条消息最多解析的不同作品数",
+    "hint": "禁用平台和重复链接不占本机名额。协同解析仅为前五个不同作品编号，禁用平台的位置不递补。",
     "default": 1,
     "slider": {
       "min": 1,
-      "max": 3,
+      "max": 5,
       "step": 1
     },
     "reload": "hot"

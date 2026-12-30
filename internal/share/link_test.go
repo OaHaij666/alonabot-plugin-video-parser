@@ -37,6 +37,36 @@ func TestQQShareLink(t *testing.T) {
 	}
 }
 
+func TestSlotsPreservePositionsAcrossPlatforms(t *testing.T) {
+	factory := parser.NewFactory()
+	chain := message.Chain{
+		message.Text("https://v.douyin.com/demo/ av1"),
+		native.Extension("onebot11", "onebot11.share", 1, map[string]string{"url": "https://www.bilibili.com/video/av1?utm_source=test"}),
+		message.Text("av2 av3 av4 av5"),
+	}
+	allowed := func(platform string) bool { return platform != "douyin" }
+	slots := Slots(factory, chain, allowed)
+	items := Select(factory, chain, 5, allowed)
+	if len(slots) != 4 || len(items) != 5 {
+		t.Fatalf("协同模式应保留禁用平台的位置，独立解析应递补：%v / %v", slots, items)
+	}
+	for i, slot := range slots {
+		if slot.Position != i+2 || slot.Item.Key() != items[i].Key() {
+			t.Fatalf("第 %d 个候选位置或作品错误：%v", i+1, slot)
+		}
+	}
+}
+
+func TestSingleBeforeFiltering(t *testing.T) {
+	factory := parser.NewFactory()
+	for text, want := range map[string]bool{"av1 av1": true, "av1 https://v.douyin.com/demo/": false, "https://v.douyin.com/demo/ av1": false} {
+		slots := Slots(factory, message.Chain{message.Text(text)}, func(platform string) bool { return platform == "bilibili" })
+		if len(slots) != 1 || slots[0].Single != want {
+			t.Fatalf("%s 过滤后误选协议: %v", text, slots)
+		}
+	}
+}
+
 func TestSelectOrdered(t *testing.T) {
 	factory := parser.NewFactory()
 	chain := message.Chain{

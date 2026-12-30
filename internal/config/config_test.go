@@ -38,6 +38,9 @@ func TestParserConfig(t *testing.T) {
 	if doc["auto_parse"] != true || doc["delivery"] != "video" {
 		t.Fatal("默认自动解析和发送方式异常")
 	}
+	if doc["disable_coordination"] != false || doc["max_links"] != json.Number("1") {
+		t.Fatal("默认应允许协同且本机只解析一个作品")
+	}
 	if doc["quality"] != "auto" || doc["compress_oversize"] != false {
 		t.Fatal("default quality or compression changed")
 	}
@@ -48,6 +51,7 @@ func TestParserConfig(t *testing.T) {
 	for key, value := range map[string]any{
 		"auto_parse": false, "delivery": "file", "max_size_mib": 50, "max_duration_seconds": 300,
 		"timeout_seconds": 60, "dedup_seconds": 0, "max_concurrent": 3,
+		"max_links": 5, "disable_coordination": true,
 	} {
 		old := doc[key]
 		doc[key] = value
